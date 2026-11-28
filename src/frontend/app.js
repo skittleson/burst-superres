@@ -414,31 +414,28 @@ async function addDropped(paths) {
   if (groups.length === 1) return addBurst(groups[0]);
   showBurstChooser(groups);
   const seq = ++triageSeq;   // a later drop supersedes the chooser; only the latest triage wins
-  triageGroups(groups).then((t) => { if (seq === triageSeq && !$('bursts').hidden) showBurstChooser(groups, t); });
+  triageGroups(groups, () => seq === triageSeq && !$('bursts').hidden).then((t) => showBurstChooser(groups, t));
 }
 
 function addBurst(g, tri) {
   $('bursts').hidden = true;
   state.photos = [];
-  return (state.adding = addPaths(g.paths.slice(0, MAX_PHOTOS)).then(() => {
-    if (g.paths.length > MAX_PHOTOS) setStatus(`${g.name} has ${g.paths.length} photos; the first ${MAX_PHOTOS} were added.`);
+  const addedPaths = g.paths.slice(0, MAX_PHOTOS);
+  return (state.adding = addPaths(addedPaths).then(() => {
     if (tri) {
-      const n = tri.verdicts.length;
-      const idx = Array.from({ length: n }, (_, k) => Math.round(k * (g.paths.length - 1) / (n - 1 || 1)));
-      const keptSet = new Set(tri.kept.map((k) => idx[k - 1]));   // full paths kept
-      const ticked = () => state.photos.filter((p, i) => p.include || i === 0).length;
-      for (const p of state.photos) {
-        // the reference is the first photo, and the pipeline needs at least three
-        if (p.include || ticked() - 1 < 3 || keptSet.has(p.path)) continue;
-        p.include = false;
-      }
+      const keptSet = new Set(tri.kept.map((k) => BURSTS.sampleTriageIdx(g.paths.length, tri.verdicts.length)[k - 1]));   // full paths kept
+      // the reference is the first photo, and the pipeline needs at least three
+      const keep = BURSTS.applyTriageKeep(g.paths, addedPaths, keptSet, 3);
+      state.photos = state.photos.map((p, i) => ({ ...p, include: keep[i] }));
       // never claim that kept frames all line up when some were forced in to
       // reach the pipeline's minimum of three
       const kept = state.photos.filter((p) => p.include).length;
       // keptSet holds full paths, so every included photo must be in it
       const allLineUp = state.photos.every((p) => !p.include || keptSet.has(p.path));
-      setStatus(`Using the ${kept} best-aligned frames.` + (allLineUp ? '; unticked ones are badged Too far off.' : ''));
+      setStatus(`${g.paths.length > MAX_PHOTOS ? `${g.name} has ${g.paths.length} photos; the first ${MAX_PHOTOS} were added.` : ''}Using the ${kept} best-aligned frames.` + (allLineUp ? '; unticked ones are badged Too far off.' : ''));
       renderList(); updateStale();
+    } else if (g.paths.length > MAX_PHOTOS) {
+      setStatus(`${g.name} has ${g.paths.length} photos; the first ${MAX_PHOTOS} were added.`);
     }
   }));
 }
@@ -472,14 +469,15 @@ const TRIAGE_GROUPS = 12, TRIAGE_SAMPLES = 6, TRIAGE_MAX_FRAMES = 60, TRIAGE_MS 
 // parallel to groups: null = not triaged (skipped, too slow, or a decode
 // error), else { verdicts, kept, usable, meanErr }. Frames decode one at a
 // time per burst; the whole pass stops at 60 decoded frames or 20 s.
-async function triageGroups(groups) {
+async function triageGroups(groups, live) {
   const t0 = Date.now();
   const out = new Array(groups.length).fill(null);
   let decoded = 0;
   for (let i = 0; i < Math.min(groups.length, TRIAGE_GROUPS); i++) {
     if (decoded >= TRIAGE_MAX_FRAMES || Date.now() - t0 >= TRIAGE_MS) break;
+    if (!live()) break;   // a newer folder drop has superseded this pass
     const n = Math.min(groups[i].paths.length, TRIAGE_SAMPLES);
-    const idx = Array.from({ length: n }, (_, k) => Math.round(k * (groups[i].paths.length - 1) / (n - 1 || 1)));
+    const idx = BURSTS.sampleTriageIdx(groups[i].paths.length, n);
     try {
       const frames = [];
       for (const k of idx) { frames.push(await triageFrame(groups[i].paths[k])); decoded++; }
@@ -497,12 +495,7 @@ async function triageGroups(groups) {
 // a recommendation. Without them the chooser looks exactly as before.
 function showBurstChooser(groups, triage) {
   $('burstsTitle').textContent = `Found ${groups.length} bursts. Pick one:`;
-  const order = groups.map((_, i) => i);
-  if (triage) order.sort((a, b) => {
-    const ta = triage[a], tb = triage[b];
-    if (!!ta !== !!tb) return ta ? -1 : 1;
-    return ta ? tb.usable - ta.usable || ta.meanErr - tb.meanErr : 0;
-  });
+  const order = BURSTS.rankTriaged(groups.map((_, i) => i), triage);
   $('burstList').innerHTML = order.map((i) => {
     const t = triage && triage[i];
     const rec = t ? ` <span class="muted">· ${t.usable >= 3 ? `merge ${t.usable}: frames ${t.kept.join(', ')}` : 'not enough aligned frames'}</span>` : '';

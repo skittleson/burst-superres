@@ -604,15 +604,16 @@ function createSRCore() {
    * but registration here is translation-only and the residual fallback is the
    * primary estimator, so verdicts are indicative only and can be optimistic
    * on soft/bad. Frames smaller than 8×downscale per side throw; downsampleBox
-   * floors any non-divisible remainder.
+   * floors any non-divisible remainder. Returned `sharpness` holds the full-res
+   * sharpness values (registration itself uses the downscaled frames).
    */
   function preRegister(frames, opts = {}) {
     const f = Math.max(1, opts.downscale | 0 || 8);
     for (const fr of frames) {
       if (fr.width < 8 * f || fr.height < 8 * f) throw new Error(`Photos must be at least ${8 * f} px per side.`);
     }
+    const sharp = frames.map((fr) => sharpness(fr));   // full-res, so the ref pick matches the merge's
     const small = frames.map((fr) => downsampleBox(fr, f));
-    const sharp = small.map((fr) => sharpness(fr));
     const refIndex = opts.refIndex != null ? opts.refIndex : pickReference(sharp);
     const prep = prepareReference(small[refIndex]);
     const w = small[refIndex].width, h = small[refIndex].height;
@@ -654,7 +655,8 @@ function createSRCore() {
         for (const diff of diffs) ad += Math.abs(diff - mean);
         err = n ? ad / n / Math.max(1e-3, gsum / n) : Infinity;
       }
-      err = Math.min(err * f, 999);
+      // non-finite (degenerate frames: gsum~0, n=0) counts as 'bad', never NaN
+      err = Number.isFinite(err) ? Math.min(err * f, 999) : 999;
       return { verdict: verdictFor(err), err, move: move * f };
     });
     return { refIndex, verdicts, sharpness: sharp };

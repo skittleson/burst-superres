@@ -409,3 +409,32 @@ test('preRegister triages shifts without local correction (err/move in full-res 
   const same = SR.preRegister([B, B, B]);
   assert.equal(same.verdicts[same.refIndex].verdict, 'good');
 });
+
+test('preRegister keeps a globally brighter aligned frame good', () => {
+  const B = waves(256, 192, 11);
+  const sh = (f, sx, sy) => SR.resampleRegion(f, { scale: 1, warp: SR.translation(-sx, -sy), width: f.width, height: f.height });
+  const bright = (f, k) => {
+    const data = new Uint8ClampedArray(f.data.length);
+    for (let i = 0; i < data.length; i += 4) { data[i] = f.data[i] * k; data[i + 1] = f.data[i + 1] * k; data[i + 2] = f.data[i + 2] * k; data[i + 3] = 255; }
+    return { ...f, data };
+  };
+  const { verdicts } = SR.preRegister([B, bright(B, 1.15)]);
+  assert.equal(verdicts[1].verdict, 'good');
+  assert.ok(verdicts[1].err < 0.3, `err ${verdicts[1].err}`);
+  const shifted = SR.preRegister([B, bright(sh(B, 12, 0), 1.15)], { refIndex: 0, downscale: 4 });
+  assert.notEqual(shifted.verdicts[1].verdict, 'bad');
+  assert.ok(Math.abs(shifted.verdicts[1].move - 12) < 4, `move ${shifted.verdicts[1].move}`);
+});
+
+test('preRegister never reports non-finite err or move', () => {
+  const flat = (w, h) => {
+    const data = new Uint8ClampedArray(w * h * 4).fill(128);
+    for (let i = 3; i < data.length; i += 4) data[i] = 255;
+    return { width: w, height: h, data };
+  };
+  const { verdicts } = SR.preRegister([flat(128, 96), flat(128, 96), flat(128, 96)]);
+  for (const v of verdicts) {
+    assert.ok(v.err === v.err && Number.isFinite(v.err), `err ${v.err}`);
+    assert.ok(Number.isFinite(v.move), `move ${v.move}`);
+  }
+});
