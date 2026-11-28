@@ -177,4 +177,5 @@ jobs:
         run: |
           gh release create "$GITHUB_REF_NAME" artifacts/* \
             --title "Burst Super-Res $GITHUB_REF_NAME" \
-            --notes-file .github/release-notes.md
+            --notes-file .github/release-notes.md \
+            --generate-notes

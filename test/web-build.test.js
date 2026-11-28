@@ -48,6 +48,12 @@ test('web build: fails loudly when index.html no longer matches', () => {
   assert.throws(() => webIndex('<html></html>'), /expected exactly one match/);
 });
 
+test('footer version matches tinyjs.json', () => {
+  const html = fs.readFileSync(path.join(__dirname, '../src/frontend/index.html'), 'utf8');
+  const v = JSON.parse(fs.readFileSync(path.join(__dirname, '../tinyjs.json'), 'utf8')).version;
+  assert.ok(html.includes(`v${v} ·`), 'footer must show v' + v);
+});
+
 test('web build: --samples adds the photos and the list the button reads', () => {
   const src = fs.mkdtempSync(path.join(os.tmpdir(), 'burst-samples-'));
   fs.writeFileSync(path.join(src, 'b.JPG'), 'xx');
