@@ -976,7 +976,7 @@ function renderCompare() {
   } else {
     $('before').getContext('2d').clearRect(0, 0, c.w, c.h);
     $('tagBefore').textContent = state.aligned && state.aligned.raw ? 'Before: one RAW photo, demosaiced, enlarged 2×' : 'Before: one photo, enlarged 2×';
-    worker.postMessage({ type: 'before', gen: runGen, id: ++state.beforeReq, x: 0, y: 0, width: c.fit ? state.results.width : c.w, height: c.fit ? state.results.height : c.h });
+    worker.postMessage({ type: 'before', gen: runGen, id: ++state.beforeReq, x: c.fit ? 0 : c.x, y: c.fit ? 0 : c.y, width: c.fit ? state.results.width : c.w, height: c.fit ? state.results.height : c.h });
   }
   $('tagAfter').style.left = isSide() ? `${c.w * c.css + 16}px` : '';
   $('tagAfter').style.right = isSide() ? 'auto' : '';
