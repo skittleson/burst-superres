@@ -109,6 +109,25 @@ const log = (...a) => console.log(...a);
   log('before pane painted:', resultInfo.beforePainted);
   await page.screenshot({ path: SHOT('shot-desktop-result.png') });
 
+  // Alignment gates: the before crop must match the after crop region-for-region.
+  const alignAt = async (z) => {
+    await page.select('#zoom', z);
+    await page.waitForFunction(() => { const e = document.getElementById('before'); const d = e.getContext('2d').getImageData(e.width >> 2, e.height >> 2, 16, 16).data; let l = 0; for (let i = 0; i < d.length; i += 4) l += d[i]; return l > 5; }, { timeout: 60000 });
+    return page.evaluate(() => {
+      const bd = document.getElementById('before'), ad = document.getElementById('after');
+      const bx = bd.getContext('2d').getImageData(bd.width >> 2, bd.height >> 2, 120, 90).data;
+      const ax = ad.getContext('2d').getImageData(ad.width >> 2, ad.height >> 2, 120, 90).data;
+      let s = 0; for (let i = 0; i < bx.length; i += 4) s += Math.abs(bx[i] - ax[i]);
+      return +(s / (bx.length / 4)).toFixed(1);
+    });
+  };
+  for (const z of ['fit', '1']) {
+    const d = await alignAt(z);
+    log('align zoom ' + z + ': diff', d);
+    if (d > 12) throw new Error('zoom ' + z + ': before/after misaligned (diff ' + d + ')');
+  }
+  await page.select('#zoom', 'fit');
+
   // ---- pass 2: phone viewport ----
   const phone = await browser.newPage();
   phone.on('console', (m) => { if (m.type() === 'error' && !IGNORE.test(m.text() + ' ' + (m.location().url || ''))) problems.push('phone console: ' + m.text() + ' @ ' + (m.location().url || '')); });
