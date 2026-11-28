@@ -387,3 +387,20 @@ test('merge and mergeCFA in bands of whole strips match a single pass (with a lo
   for (const [y, y1] of bands) joined.set(SR.mergeCFA(raws, warps, { region: { x: 0, y, width: W, height: y1 - y } }).data, y * W * 4);
   assert.deepEqual(joined, wholeCfa.data);
 });
+
+test('preRegister triages shifts without local correction (err/move in full-res px)', () => {
+  const B = waves(256, 192, 11);
+  const sh = (f, sx, sy) => SR.resampleRegion(f, { scale: 1, warp: SR.translation(-sx, -sy), width: f.width, height: f.height });
+  const t0 = Date.now();
+  const { refIndex, verdicts, sharpness } = SR.preRegister([B, sh(B, 12, 0), sh(B, 60, -8), sh(B, 0.25, -0.2)], { refIndex: 0 });
+  assert.equal(refIndex, 0);
+  assert.equal(sharpness.length, 4);
+  assert.equal(verdicts[0].verdict, 'good');
+  assert.equal(verdicts[0].err, 0);
+  // small shift: reported move within ~4 px of the true 12 px full-res shift
+  assert.ok(Math.abs(verdicts[1].move - 12) < 4, `move ${verdicts[1].move}`);
+  // large shift: must not read as a clean 'good' alignment
+  assert.notEqual(verdicts[2].verdict, 'good');
+  assert.ok(verdicts[2].move > 50, `large move ${verdicts[2].move}`);
+  assert.ok(Date.now() - t0 < 2000, 'preRegister too slow');
+});

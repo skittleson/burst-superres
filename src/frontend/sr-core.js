@@ -597,6 +597,63 @@ function createSRCore() {
     return { refIndex, warps: results.map((r) => r.warp), details: results, sharpness: sharp };
   }
 
+  /**
+   * Cheap triage pass: registers downscaled frames (no local correction) so
+   * the UI can rank bursts before committing to a full merge. Err and move are
+   * scaled back to full-resolution px, so verdicts use verdictFor's usual
+   * thresholds and mean the same as merge-time badges. Note: downscaled
+   * registration underestimates high-frequency error, so soft/bad verdicts
+   * may be optimistic. Frames smaller than 8×downscale per side throw;
+   * downsampleBox floors any non-divisible remainder.
+   */
+  function preRegister(frames, opts = {}) {
+    const f = opts.downscale || 8;
+    for (const fr of frames) {
+      if (fr.width < 8 * f || fr.height < 8 * f) throw new Error(`Photos must be at least ${8 * f} px per side.`);
+    }
+    const small = frames.map((fr) => downsampleBox(fr, f));
+    const sharp = small.map((fr) => sharpness(fr));
+    const refIndex = opts.refIndex != null ? opts.refIndex : pickReference(sharp);
+    const prep = prepareReference(small[refIndex]);
+    const w = small[refIndex].width, h = small[refIndex].height;
+    const cx = (w - 1) / 2, cy = (h - 1) / 2;
+    const verdicts = small.map((fr, i) => {
+      if (i === refIndex) return { verdict: 'good', err: 0, move: 0 };
+      const r = registerFrame(prep, fr, { local: false, matchBrightness: true });
+      // same move semantics as the merge summary: max displacement over the
+      // corners and centre (affine only, no local field here)
+      let move = 0;
+      for (const [x, y] of [[0, 0], [w - 1, 0], [0, h - 1], [w - 1, h - 1], [cx, cy]]) {
+        const [u, v] = mapPoint(r.warp, null, x, y);
+        move = Math.max(move, Math.hypot(u - x, v - y));
+      }
+      // With no tile inliers (tile fitting skipped on small images, or the
+      // coarse search lost a shift beyond the pyramid search radius) r.err
+      // reads 0; fall back to the residual mean-absolute difference through
+      // the warp, divided by the reference's mean gradient to convert it to
+      // a displacement in px.
+      let err = r.err;
+      if (!r.inliers) {
+        const R = prep.refL, F = toLuma(fr), { a, b, c, d, e, f: ff } = r.warp;
+        let ad = 0, gsum = 0, n = 0;
+        for (let y = Math.max(1, (R.h * 0.1) | 0); y < R.h * 0.9; y += 2) for (let x = Math.max(1, (R.w * 0.1) | 0); x < R.w * 0.9; x += 2) {
+          const u = a * x + b * y + c, v = d * x + e * y + ff;
+          if (u < 0 || v < 0 || u > F.w - 1.001 || v > F.h - 1.001) continue;
+          const ix = u | 0, iy = v | 0, fu = u - ix, fv = v - iy, o = iy * F.w + ix;
+          const s = (1 - fv) * ((1 - fu) * F.d[o] + fu * F.d[o + 1]) + fv * ((1 - fu) * F.d[o + F.w] + fu * F.d[o + F.w + 1]);
+          const i0 = y * R.w + x;
+          ad += Math.abs(s - R.d[i0]);
+          gsum += Math.hypot(0.5 * (R.d[i0 + 1] - R.d[i0 - 1]), 0.5 * (R.d[i0 + R.w] - R.d[i0 - R.w]));
+          n++;
+        }
+        err = n ? ad / n / Math.max(1e-3, gsum / n) : Infinity;
+      }
+      err *= f;
+      return { verdict: verdictFor(err), err, move: move * f };
+    });
+    return { refIndex, verdicts, sharpness: sharp };
+  }
+
   // ---------- Lanczos-3 resampling through an affine warp ----------
 
   const TAPS = 6, PHASES = 256;
@@ -1161,7 +1218,7 @@ function createSRCore() {
 
   return {
     MODES, IDENTITY, translation, applyWarp, mapPoint, verdictFor, defaultSelection, toLuma, buildPyramid, sharpness,
-    register, registerBurst, registerFrame, prepareReference, referenceResult, pickReference, lanczos3, resampleRegion, merge, mergeCFA, deblur, chooseDeblur, estimateNoise, compareToSingle, psnr, ssim, downsampleBox,
+    register, registerBurst, registerFrame, prepareReference, referenceResult, pickReference, lanczos3, resampleRegion, merge, mergeCFA, deblur, chooseDeblur, estimateNoise, compareToSingle, psnr, ssim, downsampleBox, preRegister,
   };
 }
 
