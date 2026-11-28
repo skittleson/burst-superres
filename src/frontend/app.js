@@ -316,6 +316,7 @@ startWorker();
 
 // ---------- photos ----------
 
+let triageSeq = 0;   // increments per folder drop; drops a superseded triage pass
 function loadImage(path) {
   const img = new Image();
   img.src = tiny.fileURL(path);
@@ -412,7 +413,8 @@ async function addDropped(paths) {
   if (!groups.length) return addPaths(files.slice(0, MAX_PHOTOS));
   if (groups.length === 1) return addBurst(groups[0]);
   showBurstChooser(groups);
-  triageGroups(groups).then((t) => { if (!$('bursts').hidden) showBurstChooser(groups, t); });
+  const seq = ++triageSeq;   // a later drop supersedes the chooser; only the latest triage wins
+  triageGroups(groups).then((t) => { if (seq === triageSeq && !$('bursts').hidden) showBurstChooser(groups, t); });
 }
 
 function addBurst(g, tri) {
@@ -423,14 +425,19 @@ function addBurst(g, tri) {
     if (tri) {
       const n = tri.verdicts.length;
       const idx = Array.from({ length: n }, (_, k) => Math.round(k * (g.paths.length - 1) / (n - 1 || 1)));
-      const kept = new Set(tri.kept.map((k) => idx[k - 1]));   // full paths kept
+      const keptSet = new Set(tri.kept.map((k) => idx[k - 1]));   // full paths kept
       const ticked = () => state.photos.filter((p, i) => p.include || i === 0).length;
       for (const p of state.photos) {
         // the reference is the first photo, and the pipeline needs at least three
-        if (p.include || ticked() - 1 < 3 || kept.has(p.path)) continue;
+        if (p.include || ticked() - 1 < 3 || keptSet.has(p.path)) continue;
         p.include = false;
       }
-      setStatus(`Kept the ${state.photos.filter((p) => p.include).length} frames that line up; unticked ones are badged Too far off.`);
+      // never claim that kept frames all line up when some were forced in to
+      // reach the pipeline's minimum of three
+      const kept = state.photos.filter((p) => p.include).length;
+      // keptSet holds full paths, so every included photo must be in it
+      const allLineUp = state.photos.every((p) => !p.include || keptSet.has(p.path));
+      setStatus(`Using the ${kept} best-aligned frames.` + (allLineUp ? '; unticked ones are badged Too far off.' : ''));
       renderList(); updateStale();
     }
   }));
@@ -446,7 +453,8 @@ async function triageFrame(path) {
     if (!meta.preview) throw new Error('no preview');
     const jpg = b64bytes(await tiny.api.call('readRange', { path, offset: meta.preview.offset, length: meta.preview.length }));
     url = URL.createObjectURL(new Blob([jpg], { type: 'image/jpeg' }));
-    img = new Image(); img.src = url; await img.decode();
+    img = new Image(); img.src = url;
+    try { await img.decode(); } finally { img.src = ''; if (url) URL.revokeObjectURL(url); }
   } else {
     img = await loadImage(path);
   }

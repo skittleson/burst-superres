@@ -100,7 +100,7 @@ function createScenes() {
         'Shoot 4 to 6 frames on the moment with continuous drive, not a blind spray: pick the moment like you would a single shot.',
         'Lock exposure and white balance. Flash breaks the merge: frames lit by different flash pops disagree, and both get dropped, so shoot natural light or merge only frames between flashes.',
         'Merging does not freeze motion better than your fastest single frame: where a head turned or an arm rose, the merge keeps the frames that agree and cleans the rest.',
-        'Braced plus in-body stabilisation makes 4-frame handheld merges reliable at 1/60 to 1/125; that is why this works now on cameras that were too shaky a few years back.',
+        'Bracing plus in-body stabilisation makes short handheld bursts far more usable; steadier hands and IBIS are what let a few frames line up.',
       ],
       expect: 'About 2 stops cleaner at 4 frames, 2.5 at 6. Extra detail is a bonus at event apertures and distances; the win is clean noise. Frames where someone crossed are badged and unticked. <button class="scene-shoot">Shoot an event burst</button>',
       mode: null,

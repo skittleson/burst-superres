@@ -600,14 +600,14 @@ function createSRCore() {
   /**
    * Cheap triage pass: registers downscaled frames (no local correction) so
    * the UI can rank bursts before committing to a full merge. Err and move are
-   * scaled back to full-resolution px, so verdicts use verdictFor's usual
-   * thresholds and mean the same as merge-time badges. Note: downscaled
-   * registration underestimates high-frequency error, so soft/bad verdicts
-   * may be optimistic. Frames smaller than 8×downscale per side throw;
-   * downsampleBox floors any non-divisible remainder.
+   * scaled back to full-resolution px and use verdictFor's usual thresholds,
+   * but registration here is translation-only and the residual fallback is the
+   * primary estimator, so verdicts are indicative only and can be optimistic
+   * on soft/bad. Frames smaller than 8×downscale per side throw; downsampleBox
+   * floors any non-divisible remainder.
    */
   function preRegister(frames, opts = {}) {
-    const f = opts.downscale || 8;
+    const f = Math.max(1, opts.downscale | 0 || 8);
     for (const fr of frames) {
       if (fr.width < 8 * f || fr.height < 8 * f) throw new Error(`Photos must be at least ${8 * f} px per side.`);
     }
@@ -635,20 +635,26 @@ function createSRCore() {
       let err = r.err;
       if (!r.inliers) {
         const R = prep.refL, F = toLuma(fr), { a, b, c, d, e, f: ff } = r.warp;
-        let ad = 0, gsum = 0, n = 0;
+        let gsum = 0, n = 0, sum = 0;
+        const diffs = [];
         for (let y = Math.max(1, (R.h * 0.1) | 0); y < R.h * 0.9; y += 2) for (let x = Math.max(1, (R.w * 0.1) | 0); x < R.w * 0.9; x += 2) {
           const u = a * x + b * y + c, v = d * x + e * y + ff;
           if (u < 0 || v < 0 || u > F.w - 1.001 || v > F.h - 1.001) continue;
           const ix = u | 0, iy = v | 0, fu = u - ix, fv = v - iy, o = iy * F.w + ix;
           const s = (1 - fv) * ((1 - fu) * F.d[o] + fu * F.d[o + 1]) + fv * ((1 - fu) * F.d[o + F.w] + fu * F.d[o + F.w + 1]);
           const i0 = y * R.w + x;
-          ad += Math.abs(s - R.d[i0]);
+          const diff = s - R.d[i0];
+          diffs.push(diff); sum += diff;
           gsum += Math.hypot(0.5 * (R.d[i0 + 1] - R.d[i0 - 1]), 0.5 * (R.d[i0 + R.w] - R.d[i0 - R.w]));
           n++;
         }
+        // global offset removed; only local misalignment counts
+        const mean = n ? sum / n : 0;
+        let ad = 0;
+        for (const diff of diffs) ad += Math.abs(diff - mean);
         err = n ? ad / n / Math.max(1e-3, gsum / n) : Infinity;
       }
-      err *= f;
+      err = Math.min(err * f, 999);
       return { verdict: verdictFor(err), err, move: move * f };
     });
     return { refIndex, verdicts, sharpness: sharp };

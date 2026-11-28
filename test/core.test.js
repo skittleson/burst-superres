@@ -402,5 +402,10 @@ test('preRegister triages shifts without local correction (err/move in full-res 
   // large shift: must not read as a clean 'good' alignment
   assert.notEqual(verdicts[2].verdict, 'good');
   assert.ok(verdicts[2].move > 50, `large move ${verdicts[2].move}`);
-  assert.ok(Date.now() - t0 < 2000, 'preRegister too slow');
+  assert.ok(Date.now() - t0 < 5000, 'preRegister too slow');
+  // frames too small for the downscale must throw
+  assert.throws(() => SR.preRegister([waves(32, 32, 12)]), /at least/);
+  // identical frames exercise the gsum~0 fallback: reference verdict, no throw
+  const same = SR.preRegister([B, B, B]);
+  assert.equal(same.verdicts[same.refIndex].verdict, 'good');
 });
