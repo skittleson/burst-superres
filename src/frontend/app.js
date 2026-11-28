@@ -19,6 +19,7 @@ const MAX_OUTPUT_PIXELS = 268e6;   // WebKit/Chromium canvas area limit
 const CHUNK = 3 * 1024 * 1024;     // bytes per bridge message when saving
 const GOOD_PX = 0.3;               // alignment error that counts as "good"
 const VERDICT_LABEL = { good: 'Good', soft: 'Soft', bad: 'Too far off' };
+const VERDICT_SHORT = { good: 'G', soft: 'S', bad: 'B' };   // chooser triage badges
 const MODE_LABEL = { mean: 'Mean', median: 'Median', pairwise: 'Pairwise' };
 
 const state = {
@@ -411,6 +412,7 @@ async function addDropped(paths) {
   if (!groups.length) return addPaths(files.slice(0, MAX_PHOTOS));
   if (groups.length === 1) return addBurst(groups[0]);
   showBurstChooser(groups);
+  triageGroups(groups).then((t) => { if (!$('bursts').hidden) showBurstChooser(groups, t); });
 }
 
 function addBurst(g) {
@@ -421,10 +423,71 @@ function addBurst(g) {
   }));
 }
 
-function showBurstChooser(groups) {
+// One frame for triage, decoded the way addPaths reads a photo: JPEG/PNG
+// through the browser, RAW through its embedded preview. RGBA at that size;
+// preRegister downscales internally.
+async function triageFrame(path) {
+  let url = null, img;
+  if (RAWF.isRawName(path)) {
+    const meta = RAWF.headerInfo(b64bytes(await tiny.api.call('readHead', { path, bytes: 200000 })));
+    if (!meta.preview) throw new Error('no preview');
+    const jpg = b64bytes(await tiny.api.call('readRange', { path, offset: meta.preview.offset, length: meta.preview.length }));
+    url = URL.createObjectURL(new Blob([jpg], { type: 'image/jpeg' }));
+    img = new Image(); img.src = url; await img.decode();
+  } else {
+    img = await loadImage(path);
+  }
+  try {
+    const c = document.createElement('canvas');
+    c.width = img.naturalWidth; c.height = img.naturalHeight;
+    const g = c.getContext('2d', { willReadFrequently: true });
+    g.drawImage(img, 0, 0);
+    return { width: c.width, height: c.height, data: g.getImageData(0, 0, c.width, c.height).data };
+  } finally { img.src = ''; if (url) URL.revokeObjectURL(url); }
+}
+
+const TRIAGE_GROUPS = 12, TRIAGE_SAMPLES = 6, TRIAGE_MAX_FRAMES = 60, TRIAGE_MS = 20000;
+// Ranks the bursts cheaply before the user picks one. Returns an array
+// parallel to groups: null = not triaged (skipped, too slow, or a decode
+// error), else { verdicts, kept, usable, meanErr }. Frames decode one at a
+// time per burst; the whole pass stops at 60 decoded frames or 20 s.
+async function triageGroups(groups) {
+  const t0 = Date.now();
+  const out = new Array(groups.length).fill(null);
+  let decoded = 0;
+  for (let i = 0; i < Math.min(groups.length, TRIAGE_GROUPS); i++) {
+    if (decoded >= TRIAGE_MAX_FRAMES || Date.now() - t0 >= TRIAGE_MS) break;
+    const n = Math.min(groups[i].paths.length, TRIAGE_SAMPLES);
+    const idx = Array.from({ length: n }, (_, k) => Math.round(k * (groups[i].paths.length - 1) / (n - 1 || 1)));
+    try {
+      const frames = [];
+      for (const k of idx) { frames.push(await triageFrame(groups[i].paths[k])); decoded++; }
+      const r = SR.preRegister(frames);
+      const kept = r.verdicts.map((v, k) => v.verdict !== 'bad' ? k + 1 : 0).filter(Boolean);
+      out[i] = { verdicts: r.verdicts, kept, usable: kept.length,
+        meanErr: r.verdicts.reduce((s, v) => s + v.err, 0) / r.verdicts.length };
+    } catch { out[i] = null; }
+  }
+  return out;
+}
+
+// With triage results the rows sort best-first (usable frames desc, then mean
+// alignment error asc; untriaged last) and gain per-frame verdict badges plus
+// a recommendation. Without them the chooser looks exactly as before.
+function showBurstChooser(groups, triage) {
   $('burstsTitle').textContent = `Found ${groups.length} bursts. Pick one:`;
-  $('burstList').innerHTML = groups.map((g, i) =>
-    `<li><button data-g="${i}">${esc(g.name)} <span class="muted">· ${g.paths.length} photos</span></button></li>`).join('');
+  const order = groups.map((_, i) => i);
+  if (triage) order.sort((a, b) => {
+    const ta = triage[a], tb = triage[b];
+    if (!!ta !== !!tb) return ta ? -1 : 1;
+    return ta ? tb.usable - ta.usable || ta.meanErr - tb.meanErr : 0;
+  });
+  $('burstList').innerHTML = order.map((i) => {
+    const t = triage && triage[i];
+    const rec = t ? ` <span class="muted">· ${t.usable >= 3 ? `merge ${t.usable}: frames ${t.kept.join(', ')}` : 'not enough aligned frames'}</span>` : '';
+    const badges = t ? ' ' + t.verdicts.map((v) => `<span class="badge ${v.verdict}" title="${esc(VERDICT_LABEL[v.verdict])} · ${v.err.toFixed(2)} px">${VERDICT_SHORT[v.verdict]}</span>`).join(' ') : '';
+    return `<li><button data-g="${i}">${esc(groups[i].name)} <span class="muted">· ${groups[i].paths.length} photos</span>${rec}${badges}</button></li>`;
+  }).join('');
   $('burstList').onclick = (e) => { const b = e.target.closest('button[data-g]'); if (b) addBurst(groups[+b.dataset.g]); };
   $('bursts').hidden = false;
 }
