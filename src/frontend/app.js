@@ -213,7 +213,7 @@ function workerMain(SR, RAW) {
         }
         postMessage({ type: 'merged', count: idx.length, sharpen: amount, auto: msg.sharpen === 'auto', pickNote: picked && picked.reason, gen: curGen });
       } else if (msg.type === 'before' && reg) {
-        const r = SR.resampleRegion(refOriented, { scale: 2, x: msg.x, y: msg.y, width: msg.width, height: msg.height });
+        const r = SR.resampleRegion(refOriented, { scale: msg.scale || 2, x: msg.x, y: msg.y, width: msg.width, height: msg.height });
         postMessage({ type: 'before', id: msg.id, width: r.width, height: r.height, buffer: r.data.buffer, gen: curGen }, [r.data.buffer]);
       }
     } catch (err) {
@@ -930,8 +930,15 @@ const compareMethods = () => state.results && state.results.modes.length > 1 && 
 // Crop rectangle (output pixels) for one pane at the chosen zoom.
 function cropRect() {
   const r = state.results, box = $('compare').getBoundingClientRect();
-  const dpr = window.devicePixelRatio || 1, z = +$('zoom').value;
+  const dpr = window.devicePixelRatio || 1, zv = $('zoom').value;
   const paneW = isSide() ? (box.width - 8) / 2 : box.width;
+  if (zv === 'fit') {
+    const s = Math.min(paneW / r.width, box.height / r.height);
+    const q = Math.min(1, 2400 / r.width);            // cap view pixels on big results
+    const w = Math.max(1, Math.round(r.width * q)), h = Math.max(1, Math.round(r.height * q));
+    return { x: 0, y: 0, w, h, srcW: r.width, srcH: r.height, css: (r.width * s) / w / dpr, paneW, fit: true, offX: (paneW - r.width * s) / 2, offY: (box.height - r.height * s) / 2 };
+  }
+  const z = +zv;
   const w = Math.min(r.width, Math.floor(paneW * dpr / z)), h = Math.min(r.height, Math.floor(box.height * dpr / z));
   const x = Math.round(clamp(state.focus.x - w / 2, 0, r.width - w)), y = Math.round(clamp(state.focus.y - h / 2, 0, r.height - h));
   return { x, y, w, h, css: z / dpr, paneW };
@@ -947,20 +954,22 @@ function renderCompare() {
     const el = $(id);
     el.width = c.w; el.height = c.h;
     el.style.width = `${c.w * c.css}px`; el.style.height = `${c.h * c.css}px`;
+    el.style.left = c.fit ? `${c.offX}px` : '0';
+    el.style.top = c.fit ? `${c.offY}px` : '0';
   }
-  $('after').style.left = isSide() ? `${c.w * c.css + 8}px` : '0';
+  if (!c.fit) $('after').style.left = isSide() ? `${c.w * c.css + 8}px` : '0';
   if (isSide()) $('after').style.clipPath = 'none';   // setSplit's inline clip would hide the right pane
   const main = r[r.mainMode], other = r.modes[1] && r[r.modes[1]];
-  $('after').getContext('2d').drawImage(main.canvas, c.x, c.y, c.w, c.h, 0, 0, c.w, c.h);
+  $('after').getContext('2d').drawImage(main.canvas, c.x, c.y, c.srcW || c.w, c.srcH || c.h, 0, 0, c.w, c.h);
   $('tagAfter').textContent = `After: ${MODE_LABEL[r.mainMode]} of ${r.count} photos`;
   if (compareMethods()) {
-    $('before').getContext('2d').drawImage(other.canvas, c.x, c.y, c.w, c.h, 0, 0, c.w, c.h);
+    $('before').getContext('2d').drawImage(other.canvas, c.x, c.y, c.srcW || c.w, c.srcH || c.h, 0, 0, c.w, c.h);
     $('tagBefore').textContent = `${MODE_LABEL[r.modes[1]]} of ${r.count} photos`;
     window.dispatchEvent(new CustomEvent('before-shown'));
   } else {
     $('before').getContext('2d').clearRect(0, 0, c.w, c.h);
     $('tagBefore').textContent = state.aligned && state.aligned.raw ? 'Before: one RAW photo, demosaiced, enlarged 2×' : 'Before: one photo, enlarged 2×';
-    worker.postMessage({ type: 'before', gen: runGen, id: ++state.beforeReq, x: c.x, y: c.y, width: c.w, height: c.h });
+    worker.postMessage({ type: 'before', gen: runGen, id: ++state.beforeReq, x: 0, y: 0, width: c.fit ? state.results.width : c.w, height: c.fit ? state.results.height : c.h });
   }
   $('tagAfter').style.left = isSide() ? `${c.w * c.css + 16}px` : '';
   $('tagAfter').style.right = isSide() ? 'auto' : '';
@@ -982,12 +991,21 @@ function drawNavigator(c) {
   g.drawImage(r[r.mainMode].canvas, 0, 0, ov.width, ov.height);
   const box = [c.x * s, c.y * s, Math.max(4, c.w * s), Math.max(4, c.h * s)];
   g.lineWidth = 4; g.strokeStyle = 'rgba(0,0,0,.8)'; g.strokeRect(...box);
-  g.lineWidth = 2; g.strokeStyle = '#e8a23a'; g.strokeRect(...box);
+  g.lineWidth = 2; g.strokeStyle = '#4a9eff'; g.strokeRect(...box);
 }
 
 function showBefore(msg) {
   if (msg.id !== state.beforeReq || compareMethods()) return;   // a newer crop was requested meanwhile
-  $('before').getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(msg.buffer), msg.width, msg.height), 0, 0);
+  const cv = $('before');
+  const g = cv.getContext('2d');
+  if (msg.width === cv.width && msg.height === cv.height) {
+    g.putImageData(new ImageData(new Uint8ClampedArray(msg.buffer), msg.width, msg.height), 0, 0);
+  } else {
+    const off = document.createElement('canvas');
+    off.width = msg.width; off.height = msg.height;
+    off.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(msg.buffer), msg.width, msg.height), 0, 0);
+    g.drawImage(off, 0, 0, cv.width, cv.height);
+  }
   window.dispatchEvent(new CustomEvent('before-shown'));
 }
 
