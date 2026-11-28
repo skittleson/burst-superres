@@ -178,6 +178,23 @@ test('listRearCameras keeps video inputs only', () => {
   assert.deepEqual(cams.map((c) => c.deviceId), ['1', '3']);
 });
 
+test('listRearCameras drops the front camera once labels are known', () => {
+  const labeled = createCameraBurst.listRearCameras([
+    { kind: 'videoinput', deviceId: 'a', label: 'camera2 0, facing front' },
+    { kind: 'videoinput', deviceId: 'b', label: 'camera2 1, facing back' },
+    { kind: 'videoinput', deviceId: 'c', label: 'camera2 2, facing back' },
+  ]);
+  assert.deepEqual(labeled.map((c) => c.deviceId), ['b', 'c']);
+});
+
+test('lensLabel numbers rear lenses when several, plain when one', () => {
+  const { lensLabel } = createCameraBurst;
+  assert.equal(lensLabel({ label: 'camera2 1, facing back' }, 0, 2), 'Back 1');
+  assert.equal(lensLabel({ label: 'camera2 2, facing back' }, 1, 2), 'Back 2');
+  assert.equal(lensLabel({ label: 'camera2 1, facing back' }, 0, 1), 'Back');
+  assert.equal(lensLabel({ label: '' }, 0, 1), 'Back');
+});
+
 test('capCount allows up to 8 normally, 4 at full resolution', () => {
   assert.equal(createCameraBurst.capCount(6, false), 6);
   assert.equal(createCameraBurst.capCount(8, true), 4);

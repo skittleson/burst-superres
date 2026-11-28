@@ -122,7 +122,13 @@ function createCameraBurst(deps = {}) {
   return { open, close, shootBurst, lockExposure, applyMax, abort };
 }
 // Video inputs from an enumerateDevices list, in enumeration order.
-createCameraBurst.listRearCameras = (devices) => devices.filter((d) => d.kind === 'videoinput');
+// Front-facing cameras are dropped once labels are known; before permission
+// fills them in, keep every video input so the first capture still works.
+createCameraBurst.listRearCameras = (devices) => {
+  const cams = devices.filter((d) => d.kind === 'videoinput');
+  const rear = cams.filter((d) => !/\bfront\b/i.test((d && d.label) || ''));
+  return rear.length ? rear : cams;
+};
 // Full-resolution stills are ~4x the pixels: cap the burst so 4 frames
 // still fit under the app's canvas ceiling on a phone.
 createCameraBurst.capCount = (n, fullRes) => (fullRes ? Math.min(4, n) : n);
@@ -136,16 +142,22 @@ createCameraBurst.sanitizeCount = (v) => {
 createCameraBurst.cameraSupportNote = () =>
   'Camera capture needs Chrome on Android. On iPhone, shoot a burst in your camera app and drop the photos here.';
 // Button text for a lens from its enumerateDevices label, vendor noise
-// stripped ("camera2 0, facing back" -> "back"); falls back to "Lens N".
-createCameraBurst.lensLabel = (d, i) => {
+// stripped ("camera2 0, facing back" -> "back"); falls back to "Back". When
+// several rear lenses are listed they are numbered ("Back 1", "Back 2"),
+// optionally with the cleaned label ("Back 1 · ultrawide").
+createCameraBurst.lensLabel = (d, i, total) => {
   const clean = ((d && d.label) || '')
     .replace(/^\s*camera\d*\s*[\d,:-]*\s*/i, '')
     .replace(/\bfacing\b\s*/gi, '')
     .replace(/\s*[-–—]\s*[^-–—]*$/, '')
     .replace(/\s+/g, ' ')
     .trim();
-  return clean || 'Lens ' + (i + 1);
+  if (total > 1) return 'Back ' + (i + 1) + (clean && !/^back$/i.test(clean) ? ` · ${clean}` : '');
+  return titleCase(clean) || 'Back';
 };
+// The cleaned label is just the facing direction ("back"); keep its capital
+// letter, since it is the only text left when the vendor label is noise.
+const titleCase = (s) => s ? s.charAt(0).toLocaleUpperCase() + s.slice(1) : s;
 // Pre-merge memory guard: many big stills can blow a phone's canvas ceiling.
 // Returns a plain warning line or null; never blocks the merge.
 createCameraBurst.mergeGuard = (shots, totalBytes) =>
@@ -190,10 +202,11 @@ if (typeof module === 'undefined' && globalThis.ImageCapture &&
 
     let lenses = [], lensIdx = 0;
     function renderLenses() {
-      // one camera: no lens choice, but Max res stays available
-      const chips = lenses.length < 2 ? [] : lenses.map((d, i) =>
-        `<button class="cam-lens${i === lensIdx ? ' on' : ''}" data-i="${i}">${createCameraBurst.lensLabel(d, i)}</button>`);
-      $('camLenses').innerHTML = chips.join('') +
+      // rear cameras only; a dropdown when there is a real choice
+      const sel = lenses.length < 2 ? '' :
+        `<label class="cam-field">Camera <select id="camLensSel">${lenses.map((d, i) =>
+          `<option value="${i}"${i === lensIdx ? ' selected' : ''}>${createCameraBurst.lensLabel(d, i, lenses.length)}</option>`).join('')}</select></label>`;
+      $('camLenses').innerHTML = sel +
         `<button class="cam-lens${fullRes ? ' on' : ''}" data-full="1" title="Largest still size, fewer frames">Max res</button>`;
     }
     async function restart() {
@@ -204,8 +217,8 @@ if (typeof module === 'undefined' && globalThis.ImageCapture &&
     function renderCounts() {
       const nums = fullRes ? [4] : [4, 5, 6, 7, 8];
       burstCount = createCameraBurst.capCount(burstCount, fullRes);
-      $('camCounts').innerHTML = nums.map((n) =>
-        `<button class="cam-count${n === burstCount ? ' on' : ''}" data-n="${n}">${n}</button>`).join('') +
+      $('camCounts').innerHTML = `<label class="cam-field">Frames <select id="camCountSel">${nums.map((n) =>
+        `<option value="${n}"${n === burstCount ? ' selected' : ''}>${n}</option>`).join('')}</select></label>` +
         (fullRes ? '<span class="cam-note">fewer frames at full size</span>' : '');
     }
     const setStatus = (t) => { $('camStatus').textContent = t; };
@@ -285,21 +298,20 @@ if (typeof module === 'undefined' && globalThis.ImageCapture &&
     });
 
     overlay.addEventListener('click', (e) => {
-      const lens = e.target.closest('[data-i]');
-      if (lens) { lensIdx = +lens.dataset.i; renderLenses(); restart(); return; }
       if (e.target.closest('[data-full]')) {
         fullRes = !fullRes;
         try { localStorage.setItem('camFullRes', fullRes ? '1' : '0'); } catch { /* not persisted */ }
         renderLenses(); renderCounts(); restart(); return;
       }
-      const c = e.target.closest('[data-n]');
-      if (c) {
-        burstCount = +c.dataset.n;
-        try { localStorage.setItem('burstCount', burstCount); } catch { /* not persisted */ }
-        renderCounts(); return;
-      }
       if (e.target === $('camShutter')) shoot();
       else if (e.target === $('camCancel')) cancel();
+    });
+    overlay.addEventListener('change', (e) => {
+      if (e.target.id === 'camLensSel') { lensIdx = +e.target.value; restart(); }
+      else if (e.target.id === 'camCountSel') {
+        burstCount = +e.target.value;
+        try { localStorage.setItem('burstCount', burstCount); } catch { /* not persisted */ }
+      }
     });
     function cancel() {
       cancelRequested = true;

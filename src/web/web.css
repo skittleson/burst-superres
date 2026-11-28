@@ -34,8 +34,9 @@ header .get-app { margin-left: auto; font-size: 13px; white-space: nowrap; }
 #camStatus { color: var(--text-dim); font-size: 13.5px; min-height: 1.3em; text-align: center; }
 .cam-row { display: flex; flex-wrap: wrap; gap: 7px; align-items: center; }
 .cam-note { font-size: 11.5px; color: var(--muted); }
-.cam-count, .cam-lens { font-size: 12.5px; padding: 5px 12px; border-radius: 999px; background: var(--sunken); border: 1px solid var(--line-soft); color: var(--text-dim); }
-.cam-count.on, .cam-lens.on { background: var(--accent-dim); border-color: var(--accent); color: var(--accent); font-weight: 600; }
+.cam-lens { font-size: 12.5px; padding: 5px 12px; border-radius: var(--r-sm); background: var(--sunken); border: 1px solid var(--line-soft); color: var(--text-dim); }
+.cam-lens.on { background: var(--accent-dim); border-color: var(--accent); color: var(--accent); font-weight: 600; }
+.cam-field { display: inline-flex; align-items: center; gap: 7px; font: 10px/1 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
 .cam-actions { display: flex; align-items: center; gap: 22px; }
 #camShutter { width: 62px; height: 62px; border-radius: 50%; border: 3px solid var(--accent); background: var(--accent-dim); }
 #camOpen { display: block; width: 100%; margin-top: 10px; background: none; border-color: var(--accent); color: var(--accent); }
@@ -47,7 +48,7 @@ body.has-camera .scene-shoot { display: inline-block; margin-left: 8px; backgrou
 @media (max-width: 959px) {
   /* 44px touch targets on the narrow/mobile layout */
   button, select { min-height: 44px; }
-  .cam-count, .cam-lens { min-height: 44px; }
+  .cam-lens { min-height: 44px; }
   .footer-link, footer a { min-height: 44px; display: inline-flex; align-items: center; padding: 8px 4px; font-size: 14px; }
   button.primary { color: #1a1b1c; }
 }
