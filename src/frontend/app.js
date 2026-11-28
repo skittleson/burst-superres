@@ -869,6 +869,11 @@ function renderHistogram() {
 function renderNR() {
   const b = $('before'), a = $('after');
   if (!b.width || !a.width || b.width !== a.width) return;
+  // blank before canvas: the worker crop has not painted yet — redraw when it does
+  const bg = b.getContext('2d').getImageData(b.width >> 1, b.height >> 1, 8, 8).data;
+  let lum = 0;
+  for (let i = 0; i < bg.length; i++) lum += bg[i];
+  if (!lum) { window.addEventListener('before-shown', () => { if (!$('nrCanvas').hidden) renderNR(); }, { once: true }); return; }
   const s = Math.min(120 / b.width, 80 / b.height, 1);
   const w = Math.max(1, Math.round(b.width * s)), h = Math.max(1, Math.round(b.height * s));
   const luma = (cv) => {

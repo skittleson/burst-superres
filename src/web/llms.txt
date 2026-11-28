@@ -1,0 +1,57 @@
+# Burst Super-Res
+
+> Free, offline, private burst super-resolution. Merges 4–8 burst photos
+> into one image at 2× width and height (e.g. 8 photos of 6000×4000 →
+> 12000×8000). Everything runs in the browser; photos are never uploaded.
+
+Web app: https://skittleson.github.io/burst-superres/
+Source (MIT): https://github.com/skittleson/burst-superres
+Desktop app (macOS, tinyjs): same repo, README.
+Background: https://docodethatmatters.com/burst-superres/
+
+## What it does
+
+Aligns a burst, then merges frames to halve noise and recover real detail
+at 2× resolution. No AI upscaling, no cloud, no account. RAW (ARW/DNG)
+files are merged straight from the sensor samples, which is where the
+method wins most.
+
+## How to use it (human)
+
+1. Open the page. Drop 4–8 burst photos (or tap "Shoot a burst" on a
+   phone to capture with the rear camera).
+2. The sharpest frame is picked as reference automatically; blurry or
+   badly-aligned frames are unticked.
+3. Press Merge. Result shows as a before/after split: drag the line, or
+   press \ to see the single photo, Y for side-by-side.
+4. Save JPEG or PNG. EXIF is kept.
+
+Settings: Merge method (Mean = least noise; Median = when something
+moved), Sharpen after merging (Auto/Off for camera JPEGs; Medium–Strong
+helps tripod RAWs), Zoom Fit to see the whole result, Histogram and
+Noise map toggles for analysis.
+
+## How to use it (agent / automation)
+
+The page is fully scriptable and has no auth, network calls, or upload
+step. Deterministic flow with fixed element ids:
+
+1. `#sample` button loads a built-in 8-photo burst (only present in the
+   sample build served at the Pages URL).
+2. `#merge` button starts the merge; it is disabled until photos load.
+3. Wait for `#view` to have `hidden=false` and `#after.width > 0`.
+4. Read results: `#dims` (output size), `#osd` (EXIF + alignment delta),
+   `#summary` (plain-language result), `#diff` (noise statistics).
+5. Controls: `#mode` (mean|median|pairwise), `#sharpen`
+   (off|0.5|1|2|auto), `#zoom` (fit|1|2|4), `#layout`
+   (split|side), `#btnHistogram`, `#btnNR`, `#slider` (0–100 split).
+6. `#savePng` / `#saveJpg` trigger a browser download; a headless
+   session must set a download path. `#cancel` aborts a running merge.
+
+Merging 4×24 MP takes ~30 s in a desktop browser. No API keys, no
+telemetry endpoints beyond optional anonymous usage stats.
+
+## Privacy
+
+Photos never leave the device; there is no server. Usage stats are
+count-only and can be disabled via "Usage stats: off" in the footer.
