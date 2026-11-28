@@ -322,3 +322,8 @@ body.busy .safelight { display: inline-flex; }
 @media (pointer: coarse) {
   button, select, .cam-count, .cam-lens, .cam-lens.on { min-height: 44px; }
 }
+
+@media (max-width: 959px) {
+  .osd { bottom: 44px; }
+  .analysis.hist { top: 10px; right: auto; left: 10px; }
+}

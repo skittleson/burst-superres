@@ -942,7 +942,7 @@ function cropRect() {
     const s = Math.min(paneW / r.width, box.height / r.height);
     const q = Math.min(1, 2400 / r.width);            // cap view pixels on big results
     const w = Math.max(1, Math.round(r.width * q)), h = Math.max(1, Math.round(r.height * q));
-    return { x: 0, y: 0, w, h, srcW: r.width, srcH: r.height, css: (r.width * s) / w / dpr, paneW, fit: true, offX: (paneW - r.width * s) / 2, offY: (box.height - r.height * s) / 2 };
+    return { x: 0, y: 0, w, h, srcW: r.width, srcH: r.height, css: (r.width * s) / w, paneW, fit: true, offX: (paneW - r.width * s) / 2, offY: (box.height - r.height * s) / 2 };
   }
   const z = +zv;
   const w = Math.min(r.width, Math.floor(paneW * dpr / z)), h = Math.min(r.height, Math.floor(box.height * dpr / z));
