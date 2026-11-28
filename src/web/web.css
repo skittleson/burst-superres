@@ -49,7 +49,7 @@ body.has-camera .scene-shoot { display: inline-block; margin-left: 8px; backgrou
   button, select { min-height: 44px; }
   .cam-count, .cam-lens { min-height: 44px; }
   .footer-link, footer a { min-height: 44px; display: inline-flex; align-items: center; padding: 8px 4px; font-size: 14px; }
-  button.primary { color: #101216; }
+  button.primary { color: #1a1b1c; }
 }
 
 @media (max-width: 960px), (max-height: 640px) {
@@ -86,7 +86,7 @@ body.has-camera .scene-shoot { display: inline-block; margin-left: 8px; backgrou
   border: 1px solid var(--accent); border-radius: var(--r-sm);
   background: var(--accent-dim); color: var(--accent); font-weight: 600; text-align: center;
 }
-.drop button.sample:hover:not(:disabled) { background: #4a3a1d; text-decoration: none; }
+.drop button.sample:hover:not(:disabled) { background: #16283c; text-decoration: none; }
 .drop button.sample:disabled { opacity: .45; }
 
 /* collapse-ish: on mobile keep the guide preview bounded instead of a wall of text */

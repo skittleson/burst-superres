@@ -4,17 +4,17 @@
  * below 960px (see web.css) or short windows. */
 
 @font-face {
-  font-family: "Instrument Serif";
+  font-family: "Barlow Semi Condensed";
   font-style: normal;
-  font-weight: 400;
-  src: url("fonts/instrument-serif-latin.woff2") format("woff2");
+  font-weight: 600;
+  src: url("fonts/barlow-semi-condensed-600.woff2") format("woff2");
   font-display: swap;
 }
 @font-face {
-  font-family: "Instrument Serif";
-  font-style: italic;
-  font-weight: 400;
-  src: url("fonts/instrument-serif-latin-italic.woff2") format("woff2");
+  font-family: "Barlow Semi Condensed";
+  font-style: normal;
+  font-weight: 700;
+  src: url("fonts/barlow-semi-condensed-700.woff2") format("woff2");
   font-display: swap;
 }
 @font-face {
@@ -35,29 +35,29 @@
 :root {
   color-scheme: dark;
   /* surfaces, darkest to raised */
-  --bg: #101216;
-  --panel: #181b21;
-  --sunken: #12141a;
-  --line: #272b34;
-  --line-soft: #20242c;
+  --bg: #1a1b1c;
+  --panel: #232427;
+  --sunken: #1d1e20;
+  --line: #34363a;
+  --line-soft: #2a2c2f;
   /* text */
-  --text: #dde0e6;
-  --text-dim: #aab0bb;
-  --muted: #9aa1ad;
+  --text: #e8eaed;
+  --text-dim: #b8bcc2;
+  --muted: #9aa0a6;
   /* one accent, tuned for contrast on dark */
-  --accent: #e8a23a;
-  --accent-hi: #f2b558;
-  --accent-ink: #1c1407;
-  --accent-dim: #3a2d16;
+  --accent: #4a9eff;
+  --accent-hi: #6fb2ff;
+  --accent-ink: #04121f;
+  --accent-dim: #16283c;
   /* verdicts */
-  --good: #57c78c; --good-bg: #1b3327;
-  --soft: #e3b65e; --soft-bg: #342c17;
-  --bad: #e68686; --bad-bg: #3a2323;
+  --good: #4cc38a; --good-bg: #16281f;
+  --soft: #e0b341; --soft-bg: #2a2416;
+  --bad: #e07a7a; --bad-bg: #2c1a1a;
   /* fonts */
-  --serif: "Instrument Serif", Georgia, serif;
+  --disp: "Barlow Semi Condensed", "Segoe UI", sans-serif;
   --mono: "JetBrains Mono", ui-monospace, monospace;
   /* shape + depth */
-  --r-sm: 6px; --r-md: 10px; --r-lg: 14px;
+  --r-sm: 4px; --r-md: 6px; --r-lg: 8px;
   --shadow: 0 10px 32px rgba(0, 0, 0, .45);
   --ring: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent);
 }
@@ -78,7 +78,7 @@ body {
 
 header { padding: 16px 24px 12px; }
 h1 {
-  font-family: var(--serif); font-weight: 400; font-size: 21px; letter-spacing: .01em;
+  font-family: var(--disp); font-weight: 600; font-size: 16px; letter-spacing: .06em; text-transform: uppercase;
   display: flex; align-items: center; gap: 9px;
 }
 h1 .mark { width: 20px; height: 20px; color: var(--accent); flex: none; }
@@ -90,7 +90,7 @@ footer {
   border-top: 1px solid var(--line-soft);
 }
 
-a { color: var(--accent); text-decoration: underline; text-decoration-color: #6b5222; text-underline-offset: 2px; }
+a { color: var(--accent); text-decoration: underline; text-decoration-color: #2c4a6e; text-underline-offset: 2px; }
 a:hover, a:focus-visible { text-decoration-color: currentColor; }
 .muted { color: var(--muted); }
 .small { font-size: 12px; }
@@ -196,7 +196,7 @@ button.primary:hover:not(:disabled) { background: var(--accent-hi); }
 }
 #list .remove:hover:not(:disabled) { background: #352323; border-color: transparent; color: var(--bad); }
 
-.badge { font-size: 10.5px; font-weight: 700; border-radius: 999px; padding: 2px 9px; white-space: nowrap; cursor: help; letter-spacing: .02em; }
+.badge { font-family: var(--mono); font-size: 9.5px; font-weight: 500; text-transform: uppercase; letter-spacing: .05em; border-radius: 3px; padding: 2px 7px; white-space: nowrap; cursor: help; }
 .badge.good { background: var(--good-bg); color: var(--good); }
 .badge.soft { background: var(--soft-bg); color: var(--soft); }
 .badge.bad { background: var(--bad-bg); color: var(--bad); }
@@ -208,7 +208,7 @@ button.primary:hover:not(:disabled) { background: var(--accent-hi); }
 .progress div { height: 100%; width: 0; background: var(--accent); border-radius: 999px; transition: width .15s; }
 .progress::after {
   content: ""; position: absolute; inset: 0;
-  background: linear-gradient(90deg, transparent, rgba(232,162,58,.35), transparent);
+  background: linear-gradient(90deg, transparent, rgba(74,158,255,.35), transparent);
   transform: translateX(-100%); animation: sweep 1.4s ease-in-out infinite;
 }
 @keyframes sweep { to { transform: translateX(100%); } }
