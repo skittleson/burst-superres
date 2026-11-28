@@ -790,7 +790,7 @@ function showResults(msgs, inputW, inputH, count) {
   $('diff').textContent = `${MODE_LABEL[mainMode]} vs one photo upscaled 2×: mostly a drop in noise — ` +
     `on average a pixel differs by ${main.diff.meanAbs.toFixed(1)} of 255 levels, and ` +
     `${main.diff.pctOver.toFixed(0)}% of pixels differ by more than ${main.diff.threshold} levels.`;
-  renderExifLine();
+  renderOsd();
   $('compareWrap').hidden = state.results.modes.length < 2;
   const other = state.results.modes[1];
   if (other) $('compareSel').options[1].textContent = `${MODE_LABEL[mainMode]} vs ${MODE_LABEL[other]}`;
@@ -800,29 +800,32 @@ function showResults(msgs, inputW, inputH, count) {
   renderCompare();
 }
 
-// "Sony ILCE-6000 · 20 mm f/11 · 1/125 s · ISO 100" from the reference photo,
-// so a pro can read the shot data without leaving the app. Hidden when the
-// input has no EXIF (for example PNG files).
-function renderExifLine() {
+// EVF-style OSD strip on the canvas: exposure from the reference photo's
+// EXIF, output size, worst alignment delta. Hidden when nothing is known
+// (for example PNG inputs with no EXIF and no alignment yet).
+function renderOsd() {
   const ref = state.results && state.photos[state.results.refIndex];
   const c = ref && ref.cam;
-  const el = $('exifLine');
-  if (!c) { el.hidden = true; return; }
+  const el = $('osd');
   const expo = (t) => {
     if (!t || !t[0] || !t[1]) return null;
     const v = t[0] / t[1];
-    return (v >= 1 ? (v >= 10 ? String(Math.round(v)) : String(+v.toFixed(1))) : `1/${Math.round(1 / v)}`) + ' s';
+    return v >= 1 ? (v >= 10 ? String(Math.round(v)) : String(+v.toFixed(1))) : `1/${Math.round(1 / v)}`;
   };
   const parts = [
-    [c.make, c.model].filter(Boolean).join(' '),
-    c.focalLength && c.focalLength[1] ? `${Math.round(c.focalLength[0] / c.focalLength[1])} mm` : null,
-    c.fNumber && c.fNumber[1] ? `f/${+(c.fNumber[0] / c.fNumber[1]).toFixed(1)}` : null,
-    expo(c.exposureTime),
-    c.iso ? `ISO ${c.iso}` : null,
-    c.lensModel && c.lensModel !== c.model ? c.lensModel : null,
+    c && c.focalLength && c.focalLength[1] ? `${Math.round(c.focalLength[0] / c.focalLength[1])} mm` : null,
+    c && c.fNumber && c.fNumber[1] ? `f/${+(c.fNumber[0] / c.fNumber[1]).toFixed(1)}` : null,
+    c && expo(c.exposureTime),
+    c && c.iso ? `ISO ${c.iso}` : null,
+    state.results ? `${state.results.width}×${state.results.height}` : null,
+    state.photos.some((p) => p.detail) ? (() => {
+      let worst = 0;
+      state.photos.forEach((p) => { if (p.detail && p.detail.err > worst) worst = p.detail.err; });
+      return worst ? `Δ ${worst.toFixed(2)}px` : null;
+    })() : null,
   ].filter(Boolean);
   if (!parts.length) { el.hidden = true; return; }
-  el.textContent = `EXIF from the reference photo · ${parts.join(' · ')}`;
+  el.textContent = parts.join('  ·  ');
   el.hidden = false;
 }
 

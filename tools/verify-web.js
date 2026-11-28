@@ -96,14 +96,14 @@ const log = (...a) => console.log(...a);
   await new Promise((r) => setTimeout(r, 1500));
   const resultInfo = await page.evaluate(() => ({
     dims: document.getElementById('dims').textContent,
-    exif: document.getElementById('exifLine').hidden ? null : document.getElementById('exifLine').textContent,
+    osd: document.getElementById('osd').hidden ? null : document.getElementById('osd').textContent,
     summary: document.getElementById('summary').textContent,
     diff: document.getElementById('diff').textContent,
     beforePainted: (() => { const c = document.getElementById('before'); const g = c.getContext('2d');
       const d = g.getImageData(c.width >> 1, c.height >> 1, 1, 1).data; return d[0] + d[1] + d[2] > 0; })(),
   }));
   log('result dims:', resultInfo.dims);
-  log('exif line:', resultInfo.exif);
+  log('osd line:', resultInfo.osd);
   log('summary:', resultInfo.summary);
   log('diff:', resultInfo.diff);
   log('before pane painted:', resultInfo.beforePainted);

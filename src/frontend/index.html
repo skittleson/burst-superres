@@ -118,7 +118,7 @@
         <span class="tool-actions"><button id="saveJpg">Save JPEG…</button>
         <button id="savePng">Save PNG…</button></span>
       </div>
-      <p id="exifLine" class="exif-line muted small" hidden></p>
+
       <div id="stale" class="stale" hidden>
         <span id="staleText">Settings changed since this merge.</span>
         <button id="remerge">Merge again</button>
@@ -132,6 +132,7 @@
           <div id="handle" class="handle" aria-hidden="true"><span></span></div>
           <span class="tag left" id="tagBefore">Before: one photo, enlarged 2×</span>
           <span class="tag right" id="tagAfter">After: merged</span>
+          <span id="osd" class="osd" hidden></span>
           <div class="nav" title="Click or drag to pick the spot to compare"><canvas id="overview"></canvas></div>
         </div>
         <input id="slider" type="range" min="0" max="100" value="50" aria-label="Before/after split">
