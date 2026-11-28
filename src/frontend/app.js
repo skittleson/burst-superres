@@ -796,6 +796,10 @@ function showResults(msgs, inputW, inputH, count) {
   if (other) $('compareSel').options[1].textContent = `${MODE_LABEL[mainMode]} vs ${MODE_LABEL[other]}`;
   $('empty').hidden = true;
   $('view').hidden = false;
+  for (const [btn, els] of [['btnHistogram', ['histPanel']], ['btnNR', ['nrCanvas', 'nrLegend']]]) {
+    els.forEach((id) => { $(id).hidden = true; });
+    $(btn).setAttribute('aria-pressed', 'false');
+  }
   renderList(); updateStale();
   renderCompare();
 }
@@ -827,6 +831,90 @@ function renderOsd() {
   if (!parts.length) { el.hidden = true; return; }
   el.textContent = parts.join('  ·  ');
   el.hidden = false;
+}
+
+// Luma histogram of the merged canvas, drawn onto #histPanel from a small
+// downsampled copy (never full-resolution pixels into JS).
+function renderHistogram() {
+  const src = $('after');
+  if (!src.width) return;
+  const s = Math.min(480 / src.width, 360 / src.height, 1);
+  const w = Math.max(1, Math.round(src.width * s)), h = Math.max(1, Math.round(src.height * s));
+  const off = document.createElement('canvas');
+  off.width = w; off.height = h;
+  const og = off.getContext('2d');
+  og.drawImage(src, 0, 0, w, h);
+  const d = og.getImageData(0, 0, w, h).data;
+  const bins = new Float64Array(256);
+  for (let i = 0; i < d.length; i += 4)
+    bins[(0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]) | 0]++;
+  const el = $('histPanel'), g = el.getContext('2d');
+  g.clearRect(0, 0, el.width, el.height);
+  let max = 0;
+  for (const b of bins) max = Math.max(max, b);
+  const pad = 6, plotW = el.width - pad * 2, plotH = el.height - pad * 2;
+  g.strokeStyle = 'rgba(232,234,237,.18)';
+  g.beginPath(); g.moveTo(pad, pad + plotH + 0.5); g.lineTo(pad + plotW, pad + plotH + 0.5); g.stroke();
+  g.fillStyle = '#4a9eff';
+  for (let i = 0; i < 256; i++) {
+    const bh = max ? Math.log(1 + bins[i]) / Math.log(1 + max) * plotH : 0;
+    g.fillRect(pad + i / 256 * plotW, pad + plotH - bh, Math.max(1, plotW / 256), bh);
+  }
+}
+
+// Noise-reduction heat map: per-cell local-variance drop from #before to
+// #after, blue where merging removed the most. Both are rendered crops of
+// the same region, so a coarse downsample of each is enough.
+function renderNR() {
+  const b = $('before'), a = $('after');
+  if (!b.width || !a.width || b.width !== a.width) return;
+  const s = Math.min(120 / b.width, 80 / b.height, 1);
+  const w = Math.max(1, Math.round(b.width * s)), h = Math.max(1, Math.round(b.height * s));
+  const luma = (cv) => {
+    const off = document.createElement('canvas');
+    off.width = w; off.height = h;
+    const og = off.getContext('2d');
+    og.drawImage(cv, 0, 0, w, h);
+    const d = og.getImageData(0, 0, w, h).data;
+    const out = new Float64Array(w * h);
+    for (let i = 0, j = 0; i < d.length; i += 4, j++)
+      out[j] = 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2];
+    return out;
+  };
+  const varAt = (m, x, y) => {
+    let sum = 0, sum2 = 0, n = 0;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      const xx = x + dx, yy = y + dy;
+      if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue;
+      const v = m[yy * w + xx];
+      sum += v; sum2 += v * v; n++;
+    }
+    if (!n) return 0;
+    const mean = sum / n;
+    return Math.max(0, sum2 / n - mean * mean);
+  };
+  const lb = luma(b), la = luma(a);
+  const el = $('nrCanvas'), g = el.getContext('2d');
+  el.width = w; el.height = h;
+  const img = g.createImageData(w, h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const varB = varAt(lb, x, y), varA = varAt(la, x, y);
+    const score = clamp((varB - varA) / Math.max(varB, 1e-3), 0, 1);
+    const i = (y * w + x) * 4;
+    img.data[i] = 74; img.data[i + 1] = 158; img.data[i + 2] = 255;
+    img.data[i + 3] = Math.round(score * 0.85 * 255);
+  }
+  g.putImageData(img, 0, 0);
+  const lg = $('nrLegend').getContext('2d');
+  lg.clearRect(0, 0, 150, 34);
+  lg.font = '400 9px "JetBrains Mono", ui-monospace, monospace';
+  lg.fillStyle = '#b8bcc2';
+  lg.fillText('noise reduced', 6, 11);
+  const grad = lg.createLinearGradient(6, 0, 144, 0);
+  grad.addColorStop(0, 'rgba(74,158,255,.9)');
+  grad.addColorStop(1, 'rgba(74,158,255,0)');
+  lg.fillStyle = grad;
+  lg.fillRect(6, 16, 138, 10);
 }
 
 function updateStale() {
@@ -923,13 +1011,24 @@ $('slider').addEventListener('input', (e) => setSplit(+e.target.value));
 $('zoom').addEventListener('change', renderCompare);
 $('layout').addEventListener('change', renderCompare);
 $('compareSel').addEventListener('change', renderCompare);
+$('btnHistogram').addEventListener('click', () => { const on=$('histPanel').hidden; if(on){ renderHistogram(); } $('histPanel').hidden=!on; $('btnHistogram').setAttribute('aria-pressed', String(on)); });
+$('btnNR').addEventListener('click', () => { const on=$('nrCanvas').hidden; if(on){ renderNR(); } $('nrCanvas').hidden=!on; $('nrLegend').hidden=!on; $('btnNR').setAttribute('aria-pressed', String(on)); });
 $('overview').addEventListener('pointerdown', (e) => { e.stopPropagation(); $('overview').setPointerCapture(e.pointerId); moveFocusTo(e); });
 $('overview').addEventListener('pointermove', (e) => { if (e.buttons & 1) { e.stopPropagation(); moveFocusTo(e); } });
-$('compare').addEventListener('pointermove', (e) => {
-  if (!(e.buttons & 1) || isSide() || e.target === $('overview')) return;
+const splitTo = (e) => {
   const r = $('after').getBoundingClientRect();
   const pct = clamp((e.clientX - r.left) / r.width * 100, 0, 100);
   $('slider').value = pct; setSplit(pct);
+};
+$('compare').addEventListener('pointerdown', (e) => {
+  if (isSide() || e.target === $('overview')) return;
+  e.preventDefault();
+  try { $('compare').setPointerCapture(e.pointerId); } catch { /* no capture */ }
+  splitTo(e);
+});
+$('compare').addEventListener('pointermove', (e) => {
+  if (!(e.buttons & 1) || isSide() || e.target === $('overview')) return;
+  splitTo(e);
 });
 let resizeTimer = 0;
 window.addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(renderCompare, 150); });
@@ -1109,6 +1208,8 @@ function applyScene(id) {
   if (id) {
     g.innerHTML = SCENES.guideHtml(id);
     g.hidden = false;
+    const sc = SCENES.SCENES.find((s) => s.id === id);
+    if (sc && sc.sharpen && !sharpenTouched) { $('sharpen').value = sc.sharpen; updateHints(); }
   } else {
     g.hidden = true; g.innerHTML = '';
   }

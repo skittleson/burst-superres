@@ -21,6 +21,7 @@ function createScenes() {
       ],
       expect: 'Less noise and cleaner fine edges at 2×, not 4× the detail. Check the split view at 2× zoom before saving.',
       mode: null,
+      sharpen: '0.5',
     },
     {
       id: 'night',
@@ -75,6 +76,7 @@ function createScenes() {
       ],
       expect: 'Without a tracking mount the stars only denoise; with one they hold and you get the full benefit. Not a substitute for dedicated astro stacking.',
       mode: null,
+      sharpen: '0.5',
     },
   ];
 
