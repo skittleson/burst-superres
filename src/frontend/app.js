@@ -800,6 +800,7 @@ function showResults(msgs, inputW, inputH, count) {
     els.forEach((id) => { $(id).hidden = true; });
     $(btn).setAttribute('aria-pressed', 'false');
   }
+  $('nrCanvas').style.clipPath = 'none';
   renderList(); updateStale();
   renderCompare();
 }
@@ -902,7 +903,7 @@ function renderNR() {
     const score = clamp((varB - varA) / Math.max(varB, 1e-3), 0, 1);
     const i = (y * w + x) * 4;
     img.data[i] = 74; img.data[i + 1] = 158; img.data[i + 2] = 255;
-    img.data[i + 3] = Math.round(score * 0.85 * 255);
+    img.data[i + 3] = Math.round(Math.min(1, score * 1.3) * 0.65 * 255);
   }
   g.putImageData(img, 0, 0);
   const lg = $('nrLegend').getContext('2d');
@@ -958,7 +959,8 @@ function renderCompare() {
     el.style.top = c.fit ? `${c.offY}px` : '0';
   }
   if (!c.fit) $('after').style.left = isSide() ? `${c.w * c.css + 8}px` : '0';
-  if (isSide()) $('after').style.clipPath = 'none';   // setSplit's inline clip would hide the right pane
+  $('after').style.clipPath = isSide() ? 'none' : $('after').style.clipPath; // setSplit's inline clip would hide the right pane
+  $('nrCanvas').style.clipPath = isSide() ? 'none' : ($('nrCanvas').hidden ? 'none' : $('after').style.clipPath);
   const main = r[r.mainMode], other = r.modes[1] && r[r.modes[1]];
   $('after').getContext('2d').drawImage(main.canvas, c.x, c.y, c.srcW || c.w, c.srcH || c.h, 0, 0, c.w, c.h);
   $('tagAfter').textContent = `After: ${MODE_LABEL[r.mainMode]} of ${r.count} photos`;
@@ -1015,6 +1017,8 @@ function setSplit(pct) {
   $('compare').setAttribute('aria-label', compareLabel(pct));
   const shown = state.holdBefore ? 100 : pct;
   $('after').style.clipPath = `inset(0 0 0 ${shown}%)`;
+  const nr = $('nrCanvas');
+  if (nr && !nr.hidden) nr.style.clipPath = `inset(0 0 0 ${shown}%)`;
   $('handle').style.left = `${$('after').getBoundingClientRect().width * shown / 100}px`;
 }
 
@@ -1030,7 +1034,7 @@ $('zoom').addEventListener('change', renderCompare);
 $('layout').addEventListener('change', renderCompare);
 $('compareSel').addEventListener('change', renderCompare);
 $('btnHistogram').addEventListener('click', () => { const on=$('histPanel').hidden; if(on){ renderHistogram(); } $('histPanel').hidden=!on; $('btnHistogram').setAttribute('aria-pressed', String(on)); });
-$('btnNR').addEventListener('click', () => { const on=$('nrCanvas').hidden; if(on){ renderNR(); } $('nrCanvas').hidden=!on; $('nrLegend').hidden=!on; $('btnNR').setAttribute('aria-pressed', String(on)); });
+$('btnNR').addEventListener('click', () => { const on=$('nrCanvas').hidden; if(on){ renderNR(); $('nrCanvas').style.clipPath = $('after').style.clipPath; } $('nrCanvas').hidden=!on; $('nrLegend').hidden=!on; $('btnNR').setAttribute('aria-pressed', String(on)); });
 $('overview').addEventListener('pointerdown', (e) => { e.stopPropagation(); $('overview').setPointerCapture(e.pointerId); moveFocusTo(e); });
 $('overview').addEventListener('pointermove', (e) => { if (e.buttons & 1) { e.stopPropagation(); moveFocusTo(e); } });
 const splitTo = (e) => {
