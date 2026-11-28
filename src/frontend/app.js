@@ -415,11 +415,24 @@ async function addDropped(paths) {
   triageGroups(groups).then((t) => { if (!$('bursts').hidden) showBurstChooser(groups, t); });
 }
 
-function addBurst(g) {
+function addBurst(g, tri) {
   $('bursts').hidden = true;
   state.photos = [];
   return (state.adding = addPaths(g.paths.slice(0, MAX_PHOTOS)).then(() => {
     if (g.paths.length > MAX_PHOTOS) setStatus(`${g.name} has ${g.paths.length} photos; the first ${MAX_PHOTOS} were added.`);
+    if (tri) {
+      const n = tri.verdicts.length;
+      const idx = Array.from({ length: n }, (_, k) => Math.round(k * (g.paths.length - 1) / (n - 1 || 1)));
+      const kept = new Set(tri.kept.map((k) => idx[k - 1]));   // full paths kept
+      const ticked = () => state.photos.filter((p, i) => p.include || i === 0).length;
+      for (const p of state.photos) {
+        // the reference is the first photo, and the pipeline needs at least three
+        if (p.include || ticked() - 1 < 3 || kept.has(p.path)) continue;
+        p.include = false;
+      }
+      setStatus(`Kept the ${state.photos.filter((p) => p.include).length} frames that line up; unticked ones are badged Too far off.`);
+      renderList(); updateStale();
+    }
   }));
 }
 
@@ -488,7 +501,7 @@ function showBurstChooser(groups, triage) {
     const badges = t ? ' ' + t.verdicts.map((v) => `<span class="badge ${v.verdict}" title="${esc(VERDICT_LABEL[v.verdict])} · ${v.err.toFixed(2)} px">${VERDICT_SHORT[v.verdict]}</span>`).join(' ') : '';
     return `<li><button data-g="${i}">${esc(groups[i].name)} <span class="muted">· ${groups[i].paths.length} photos</span>${rec}${badges}</button></li>`;
   }).join('');
-  $('burstList').onclick = (e) => { const b = e.target.closest('button[data-g]'); if (b) addBurst(groups[+b.dataset.g]); };
+  $('burstList').onclick = (e) => { const b = e.target.closest('button[data-g]'); if (b) addBurst(groups[+b.dataset.g], triage && triage[+b.dataset.g]); };
   $('bursts').hidden = false;
 }
 
