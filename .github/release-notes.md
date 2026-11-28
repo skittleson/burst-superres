@@ -1,5 +1,15 @@
 Merge a burst of photos of the same static scene into one image with twice the width and height. Free tool from the [Sony A6000/A6400 Hacking Guide](https://dctmlab.taila665d5.ts.net/).
 
+## New in 0.4.1
+
+- **Redesigned for professional photographers.** Neutral gray chrome (a tinted surround biases color judgment), Sony-blue accents, condensed wordmark, instrument-tight corners — the look of a camera OSD, not a web app.
+- **EVF-style readout on the result.** Focal length, aperture, shutter, ISO, output size and worst alignment error over the photo, from the real EXIF.
+- **Histogram and noise map.** Optional luma histogram of the merge, and a heat map of where merging removed noise — it scrubs with the split slider.
+- **Fit zoom** shows the whole photo (new default); 1:1/2×/4× for pixel-peeping.
+- **Phone capture improved**: rear camera by default, numbered dropdowns for multi-lens phones, and the before/after split no longer sticks to touch.
+- Scene guides became a dropdown; landscape and astro preselect Medium sharpening. The web app now serves `llms.txt` for AI agents.
+- Fixed: split misalignment when zoomed, tiny fit render on high-DPI phones.
+
 ## New in 0.4.0
 
 - **Faster.** Alignment and merging now run on a pool of helper workers. Four real 24 MP JPEGs went from 31.5 s to 14.1 s on a 24-core machine (measured in Chrome), and the output is identical to the single-threaded merge, pixel for pixel.
