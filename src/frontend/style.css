@@ -311,6 +311,5 @@ body.busy .safelight { display: inline-flex; }
 
 /* touch targets: 44px on coarse pointers */
 @media (pointer: coarse) {
-  button, select, .scene-chip, .cam-count, .cam-lens, .cam-lens.on { min-height: 44px; }
-  .scene-chip { padding-top: 10px; padding-bottom: 10px; }
+  button, select, .cam-count, .cam-lens, .cam-lens.on { min-height: 44px; }
 }

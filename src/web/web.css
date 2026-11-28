@@ -21,15 +21,6 @@ header .get-app { margin-left: auto; font-size: 13px; white-space: nowrap; }
 /* Scene picker: chips choose a scene, its guide shows right below. Sits
  * between the drop zone and the settings, so guidance comes before merging. */
 .scene-pick { display: block; margin-top: 14px; }
-.scene-title { font-size: 12.5px; font-weight: 600; color: var(--text-dim); margin-bottom: 7px; }
-.scene-chips { display: flex; flex-wrap: wrap; gap: 7px; }
-.scene-chip {
-  font-size: 12.5px; padding: 5px 12px; border-radius: 999px;
-  background: var(--sunken); border: 1px solid var(--line-soft); color: var(--text-dim);
-}
-.scene-chip:hover:not(:disabled) { border-color: var(--accent); color: var(--text); background: var(--sunken); }
-.scene-chip.on { background: var(--accent-dim); border-color: var(--accent); color: var(--accent); font-weight: 600; }
-.scene-chip.clear { color: var(--muted); }
 .scene-guide { margin-top: 11px; font-size: 12.5px; color: #c6cad2; background: var(--sunken); border: 1px solid var(--line-soft); border-radius: var(--r-md); padding: 10px 13px; }
 .scene-guide[hidden] { display: none; }
 .scene-tips { padding-left: 17px; display: flex; flex-direction: column; gap: 6px; }
@@ -56,8 +47,7 @@ body.has-camera .scene-shoot { display: inline-block; margin-left: 8px; backgrou
 @media (max-width: 959px) {
   /* 44px touch targets on the narrow/mobile layout */
   button, select { min-height: 44px; }
-  .scene-chip, .cam-count, .cam-lens { min-height: 44px; }
-  .scene-chip { padding-top: 10px; padding-bottom: 10px; }
+  .cam-count, .cam-lens { min-height: 44px; }
   .footer-link, footer a { min-height: 44px; display: inline-flex; align-items: center; padding: 8px 4px; font-size: 14px; }
   button.primary { color: #101216; }
 }

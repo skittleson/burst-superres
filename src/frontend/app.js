@@ -448,7 +448,7 @@ function dismissGuideHint() {
 }
 function showGuideHintOnce() {
   if (guideHintDismissed()) return;
-  const chips = document.getElementById('sceneChips');
+  const chips = document.getElementById('sceneSel');
   if (!chips || document.getElementById('guideHint')) return;
   const p = document.createElement('p');
   p.className = 'advice';
@@ -1094,15 +1094,15 @@ updateHints();
 // Chips pick a scene; its guide shows under the chips, above the settings.
 // Remembered so the app opens on the scene you shoot. The picker shows only
 // in the web build (style.css hides it; web.css shows it).
-function renderSceneChips(active) {
-  $('sceneChips').innerHTML = SCENES.SCENES.map((s) =>
-    `<button class="scene-chip${s.id === active ? ' on' : ''}" data-scene="${s.id}" title="${esc(s.pitch)}" ` +
-    `aria-pressed="${s.id === active}">${esc(s.label)}</button>`).join('') +
-    (active ? '<button class="scene-chip clear" data-scene="" aria-pressed="false">General</button>' : '');
+function renderSceneSelect(active) {
+  $('sceneSel').innerHTML = '<option value="">General</option>' +
+    SCENES.SCENES.map((s) => `<option value="${s.id}"${s.id === active ? ' selected' : ''} title="${esc(s.pitch)}">${esc(s.label)}</option>`).join('');
+  const sc = SCENES.SCENES.find((s) => s.id === active);
+  $('scenePitch').textContent = sc ? sc.pitch : '';
 }
 function applyScene(id) {
   const g = $('sceneGuide');
-  renderSceneChips(id);
+  renderSceneSelect(id);
   if (id) {
     g.innerHTML = SCENES.guideHtml(id);
     g.hidden = false;
@@ -1110,13 +1110,11 @@ function applyScene(id) {
     g.hidden = true; g.innerHTML = '';
   }
 }
-$('sceneChips').addEventListener('click', (e) => {
-  const b = e.target.closest('[data-scene]');
-  if (!b) return;
-  applyScene(b.dataset.scene);
+$('sceneSel').addEventListener('change', (e) => {
+  applyScene(e.target.value);
   dismissGuideHint();
-  stored.set('scene', b.dataset.scene || '');
-  window.dispatchEvent(new CustomEvent('scene-select', { detail: { scene: b.dataset.scene || 'general' } }));
+  stored.set('scene', e.target.value || '');
+  window.dispatchEvent(new CustomEvent('scene-select', { detail: { scene: e.target.value || 'general' } }));
 });
 applyScene(stored.get('scene') || '');
 
