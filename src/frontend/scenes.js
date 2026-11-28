@@ -78,6 +78,19 @@ function createScenes() {
       mode: null,
       sharpen: '0.5',
     },
+    {
+      id: 'crowd',
+      label: 'Crowd removal',
+      pitch: 'Static scene, moving people: median merge drops them.',
+      tips: [
+        'Brace or tripod the camera on a static scene: architecture, a landmark, a street. Only the people should move.',
+        'Shoot 6 to 10 frames over 10 to 30 seconds so crowd positions differ between frames. Lock exposure and white balance.',
+        'Median needs most frames clean at a pixel: a person who stands still for more than half the frames survives. Keep walking.',
+        'Water and clouds average out fine. The merge still runs at 2x: alignment happens before the median.',
+      ],
+      expect: 'Static parts stay sharp; moving people disappear as long as most frames are clear at each spot. Slow or stopped people leave ghosts. No magic: the merge cannot remove what most frames contain.',
+      mode: 'median',
+    },
   ];
 
   function byId(id) { return SCENES.find((s) => s.id === id) || null; }

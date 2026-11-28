@@ -618,6 +618,7 @@ function readBytes(path) {
 // stay neutral), camera JPEGs to Off (they are sharpened in camera; Auto and
 // strong settings measured worse on simulated sharpened JPEGs).
 let sharpenTouched = false;
+let modeTouched = false;
 function applySharpenDefault() {
   if (sharpenTouched || !state.photos.length) return;
   $('sharpen').value = state.photos.every((p) => p.raw) ? 'auto' : 'off';
@@ -1160,7 +1161,7 @@ $('pickFolder').addEventListener('click', pickFolder);
 $('merge').addEventListener('click', runMerge);
 $('remerge').addEventListener('click', runMerge);
 $('cancel').addEventListener('click', cancelMerge);
-$('mode').addEventListener('change', () => { renderList(); updateStale(); updateHints(); });
+$('mode').addEventListener('change', () => { modeTouched = true; renderList(); updateStale(); updateHints(); });
 $('compareMethods').addEventListener('change', updateStale);
 $('sharpen').addEventListener('change', () => { sharpenTouched = true; updateStale(); updateHints(); });
 $('saveJpg').addEventListener('click', () => save('jpg'));
@@ -1237,6 +1238,7 @@ function applyScene(id) {
     g.hidden = false;
     const sc = SCENES.SCENES.find((s) => s.id === id);
     if (sc && sc.sharpen && !sharpenTouched) { $('sharpen').value = sc.sharpen; updateHints(); }
+    if (sc && sc.mode && !modeTouched) { $('mode').value = sc.mode; updateHints(); }
   } else {
     g.hidden = true; g.innerHTML = '';
   }

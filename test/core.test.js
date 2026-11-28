@@ -123,6 +123,29 @@ test('median ignores one corrupted frame; mean does not', () => {
   assert.ok(SR.psnr(SR.merge([f, f, bad], warps, { mode: 'mean' }), truth, 4) < 25);
 });
 
+test('median merge removes movers present in under half the frames', () => {
+  // 8 frames, flat background; an 8×8 bright "person" slides 3 px per frame so
+  // any pixel is covered by at most 3 of 8 frames (under half).
+  const w = 40, h = 32, bg = 120;
+  const frames = [];
+  for (let k = 0; k < 8; k++) {
+    const d = new Uint8ClampedArray(w * h * 4);
+    for (let i = 0; i < w * h; i++) { d[i * 4] = bg; d[i * 4 + 1] = bg; d[i * 4 + 2] = bg; d[i * 4 + 3] = 255; }
+    for (let y = 2 + 3 * k; y < 10 + 3 * k; y++) for (let x = 2 + 3 * k; x < 10 + 3 * k; x++) { const o = (y * w + x) * 4; d[o] = d[o + 1] = d[o + 2] = 255; }
+    frames.push({ width: w, height: h, data: d });
+  }
+  const warps = frames.map(() => SR.IDENTITY);
+  const med = SR.merge(frames, warps, { scale: 1, mode: 'median' });
+  let medDev = 0;
+  for (let i = 0; i < w * h; i++) medDev = Math.max(medDev, Math.abs(med.data[i * 4] - bg));
+  assert.ok(medDev <= 2, `median maxDev ${medDev}`);
+  // sanity: the mover really is in the frames — a mean merge smears it strongly
+  const mean = SR.merge(frames, warps, { scale: 1, mode: 'mean' });
+  let meanDev = 0;
+  for (let i = 0; i < w * h; i++) meanDev = Math.max(meanDev, Math.abs(mean.data[i * 4] - bg));
+  assert.ok(meanDev > 50, `mean maxDev ${meanDev}`);
+});
+
 test('pairwise of 4 frames ≈ mean (it is a mean with 8-bit rounding between stages)', () => {
   const G = waves(240, 180, 13);
   const shifts = [[0, 0], [1.2, -0.4], [-0.6, 0.9], [0.3, 1.5]];
