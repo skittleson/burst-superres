@@ -31,8 +31,13 @@ function createSRCore() {
     return { w, h, d };
   }
 
-  function cropLuma(L, x, y, w, h) {
-    const d = new Float32Array(w * h);
+  // Bilinear luma sample of L at (u, v), clamped to bounds.
+  function sampleBilinear(d, w, h, u, v) {
+    const x = clamp(u, 0, w - 1.001), y = clamp(v, 0, h - 1.001), ix = x | 0, iy = y | 0, fx = x - ix, fy = y - iy, k = iy * w + ix;
+    return (1 - fy) * ((1 - fx) * d[k] + fx * d[k + 1]) + fy * ((1 - fx) * d[k + w] + fx * d[k + w + 1]);
+  }
+
+  function cropLuma(L, x, y, w, h) {    const d = new Float32Array(w * h);
     for (let r = 0; r < h; r++) d.set(L.d.subarray((y + r) * L.w + x, (y + r) * L.w + x + w), r * w);
     return { w, h, d };
   }
@@ -299,6 +304,9 @@ function createSRCore() {
   const LOCAL_TRIGGER = 0.1;     // only frames whose affine fit is worse than this
   const CELL_BAD_PX = 1;         // a cell is "bad" above this remaining error
   const LOCAL_PASSES = 3;        // estimate + refine passes before the final measurement
+  const MTB_FLOOR_LEVELS = 12;   // MTB exclusion band: frame-vs-reference deviations within this of the consensus agree at any ISO
+  const MTB_NOISE_MULT = 6;      // the band widens to this x the cell's own noise floor, so grainy high-ISO cells still agree
+  const MTB_CELL_FRAC = 0.04;    // fraction of a cell's stride-2 samples outside the band that rejects it (a small mover covers only part of a cell)
 
   // Residual r at reference point (x, y): bilinear between cell centres.
   function fieldAt(F, x, y) {
@@ -358,6 +366,62 @@ function createSRCore() {
     return out;
   }
 
+  // Per-cell high-frequency noise level (std of the tile minus its 3x3 box
+  // blur) of every T×T tile of `L` laid out from (ox, oy).
+  function cellNoiseGrid(L, T, nx, ny, ox, oy) {
+    const n = nx * ny, out = new Float32Array(n);
+    const bl = new Float32Array(T * T), tmp = new Float32Array(T * T);
+    for (let k = 0; k < n; k++) {
+      const tile = cropLuma(L, ox + (k % nx) * T, oy + ((k / nx) | 0) * T, T, T);
+      blur3(tile.d, T, T, bl, tmp);
+      let s = 0, s2 = 0;
+      for (let m = 0; m < T * T; m++) { const hp = tile.d[m] - bl[m]; s += hp; s2 += hp * hp; }
+      const mn = s / (T * T);
+      out[k] = Math.sqrt(Math.max(0, s2 / (T * T) - mn * mn));
+    }
+    return out;
+  }
+
+  /**
+   * MTB-style cross-frame consensus for one burst: at each stride-2 sample
+   * point, warp every frame's luma into reference coordinates, take their
+   * per-pixel MEDIAN, and count per (frame, cell) how many samples deviate from
+   * that median by more than max(MTB_FLOOR_LEVELS, MTB_NOISE_MULT × cellNoise)
+   * — clearly outside the exclusion band. Returns an array over frames of
+   * Float32Array(nx*ny) outside-fractions (a mover in one frame is the only
+   * frame whose value sits outside the band there). Cost: one bilinear sample
+   * per frame per stride-2 pixel (~1/4 of pixels), no pyramids — a fraction of
+   * a single measure pass. Returns nulls for 2-frame bursts (no useful median).
+   */
+  function consensusRejection(refL, frameLs, warps, T, nx, ny, ox, oy) {
+    const m = frameLs.length, n = nx * ny;
+    const out = new Array(m).fill(null);
+    if (m < 3) return out;             // need a median over ≥3 frames to mean anything
+    const cellNoise = cellNoiseGrid(refL, T, nx, ny, ox, oy);
+    const vals = new Float32Array(m), scratch = new Float32Array(m);
+    const samples = (T / 2) * (T / 2);
+    for (let fi = 0; fi < m; fi++) out[fi] = new Float32Array(n);
+    for (let k = 0; k < n; k++) {
+      const i = k % nx, j = (k / nx) | 0;
+      // exclusion band: fixed floor (MTB) widened by the cell's own noise (ISO)
+      const band = Math.max(MTB_FLOOR_LEVELS, MTB_NOISE_MULT * cellNoise[k]);
+      const cnt = new Float32Array(m);
+      for (let dy = 0; dy < T; dy += 2) for (let dx = 0; dx < T; dx += 2) {
+        const x = ox + i * T + dx, y = oy + j * T + dy;
+        for (let fi = 0; fi < m; fi++) {
+          const W = warps[fi];
+          const [u, v] = mapPoint(W, W.field, x, y);
+          vals[fi] = sampleBilinear(frameLs[fi].d, frameLs[fi].w, frameLs[fi].h, u, v);
+        }
+        scratch.set(vals);
+        const med = median(scratch, m);   // median sorts in place
+        for (let fi = 0; fi < m; fi++) if (Math.abs(vals[fi] - med) > band) cnt[fi]++;
+      }
+      for (let fi = 0; fi < m; fi++) out[fi][k] = cnt[fi] / samples;
+    }
+    return out;
+  }
+
   /**
    * Measure the residual field of `frameL` against `refL` on top of affine W.
    * Returns null when there is too little texture to measure, else
@@ -381,18 +445,7 @@ function createSRCore() {
     // grainy sky cell's residual RMS is set by this floor; a moving object is
     // frame-only signal and leaves the reference (hence nz) low, so it stays
     // flagged. Used to scale the bad-cell threshold on high-ISO photos.
-    const cellNoise = new Float32Array(n);
-    {
-      const bl = new Float32Array(T * T), tmp = new Float32Array(T * T);
-      for (let k = 0; k < n; k++) {
-        const tile = cropLuma(refL, ox + (k % nx) * T, oy + ((k / nx) | 0) * T, T, T);
-        blur3(tile.d, T, T, bl, tmp);
-        let s = 0, s2 = 0;
-        for (let m = 0; m < T * T; m++) { const hp = tile.d[m] - bl[m]; s += hp; s2 += hp * hp; }
-        const mn = s / (T * T);
-        cellNoise[k] = Math.sqrt(Math.max(0, s2 / (T * T) - mn * mn));
-      }
-    }
+    const cellNoise = cellNoiseGrid(refL, T, nx, ny, ox, oy);
     // One pass: measure each cell through the current mapping. The frame
     // tile sampled reference point x at L(x), so the cell maps x ↦ L(x + p).
     const measure = () => {
@@ -593,8 +646,52 @@ function createSRCore() {
       onProgress(0.2 + i / n * 0.8, `Aligning photo ${i + 1} of ${n}`);
       return i === refIndex ? referenceResult() : registerFrame(prep, f, opts);
     });
+    // MTB consensus: a small mover on a dead-steady tripod passes every
+    // affine/local check (badFraction reads 0) yet ghosts the mean merge.
+    // Skip with opts.consensus = false. Cost: ~one bilinear sample per frame
+    // per stride-2 pixel — a few ms per megapixel, no pyramids.
+    if (opts.consensus !== false) applyConsensus(frames, results, prep.refL);
     onProgress(1, 'Aligned');
     return { refIndex, warps: results.map((r) => r.warp), details: results, sharpness: sharp };
+  }
+
+  // Cross-frame consensus rejection (see consensusRejection): raises each
+  // frame's badFraction and zeroes the ok mask on rejected cells so the
+  // merge's feathered exclusion drops them. Err/verdict untouched — a tripod
+  // burst with a mover stays 'good'; only the exclusion changes.
+  function applyConsensus(frames, results, refL) {
+    const n = frames.length;
+    if (n < 3) return;
+    const T = LOCAL_CELL;
+    const nx = Math.floor(refL.w / T), ny = Math.floor(refL.h / T);
+    if (nx < 3 || ny < 3) return;
+    const ox = Math.floor((refL.w - nx * T) / 2), oy = Math.floor((refL.h - ny * T) / 2);
+    // gain-match each frame's luma (alignment already used this correction) so
+    // an exposure difference never reads as a mover
+    const frameLs = results.map((r, i) => {
+      const g = (r.gain[0] + r.gain[1] + r.gain[2]) / 3;
+      const L = toLuma(frames[i]);
+      return Math.abs(g - 1) < 1e-4 ? L : scaleLuma(L, g);
+    });
+    const grids = consensusRejection(refL, frameLs, results.map((r) => r.warp), T, nx, ny, ox, oy);
+    const cells = nx * ny;
+    grids.forEach((g, fi) => {
+      if (!g) return;
+      const bad = [];
+      for (let k = 0; k < cells; k++) if (g[k] > MTB_CELL_FRAC) bad.push(k);
+      if (!bad.length) return;
+      const r = results[fi];
+      r.badFraction = Math.min(1, Math.max(r.badFraction, bad.length / cells));
+      if (r.warp.field) for (const k of bad) r.warp.field.ok[k] = 0;
+      else {
+        // tripod case: no local field exists, so add a zero-displacement one
+        // carrying only the exclusion mask (sampling positions unchanged)
+        const F = { T, nx, ny, x0: ox + (T - 1) / 2, y0: oy + (T - 1) / 2,
+          dx: new Float32Array(cells), dy: new Float32Array(cells), ok: new Uint8Array(cells).fill(1) };
+        for (const k of bad) F.ok[k] = 0;
+        r.warp = { ...r.warp, field: F };
+      }
+    });
   }
 
   /**

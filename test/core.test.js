@@ -307,6 +307,45 @@ test('verdict thresholds: good <= 0.3 px, soft <= 1 px, bad above', () => {
   assert.deepEqual([0, 0.3, 0.31, 1, 1.01].map(SR.verdictFor), ['good', 'good', 'soft', 'soft', 'bad']);
 });
 
+test('steady burst with a small mover raises badFraction', () => {
+  // dead-steady tripod: identical frames, a 20×20 bright rect in frame 1 only.
+  // Affine fits perfectly so only cross-frame consensus can catch it.
+  const f = waves(512, 384, 5);
+  const frames = [f, f, f, f].map((x) => ({ ...x, data: new Uint8ClampedArray(x.data) }));
+  for (let y = 150; y < 170; y++) for (let x = 200; x < 220; x++) { const o = (y * 512 + x) * 4; frames[1].data[o] = frames[1].data[o + 1] = frames[1].data[o + 2] = 255; }
+  const reg = SR.registerBurst(frames, () => {}, { refIndex: 0 });
+  assert.ok(reg.details[1].badFraction > 0.001, `mover badFraction ${reg.details[1].badFraction}`);
+  assert.ok(reg.details[0].badFraction < reg.details[1].badFraction, 'ref should not be flagged');
+  assert.ok(reg.details[2].badFraction < reg.details[1].badFraction, 'clean frame 2 should be lower');
+  assert.ok(reg.details[3].badFraction < reg.details[1].badFraction, 'clean frame 3 should be lower');
+  for (const d of reg.details) assert.equal(d.verdict, 'good', `verdict ${d.verdict}`);
+});
+
+test('consensus adds <40% to registerBurst on a 1024×768×4 burst', () => {
+  const G = waves(1024, 768, 17);
+  const frames = [G, G, G, G].map((f) => ({ ...f, data: new Uint8ClampedArray(f.data) }));
+  SR.registerBurst(frames, () => {}, { refIndex: 0 });                              // warm
+  const t0 = Date.now();
+  SR.registerBurst(frames, () => {}, { refIndex: 0 });
+  const withC = Math.max(1, Date.now() - t0);
+  const t1 = Date.now();
+  SR.registerBurst(frames, () => {}, { refIndex: 0, consensus: false });
+  const noC = Math.max(1, Date.now() - t1);
+  assert.ok(withC < 3000, `registerBurst took ${withC} ms`);
+  assert.ok(withC < noC * 1.4 + 50, `overhead ${((withC / noC - 1) * 100).toFixed(0)}%`);
+});
+
+test('consensus band spares noise', () => {
+  // same texture, independent sigma≈3 noise per frame: must not be flagged.
+  const f = waves(512, 384, 5);
+  const noisy = (seed) => {
+    const r = rng(seed), d = new Uint8ClampedArray(f.data);
+    for (let i = 0; i < d.length; i += 4) { const n = (r() + r() + r() - 1.5) * 2 * 3; d[i] += n; d[i + 1] += n; d[i + 2] += n; }
+    return { width: 512, height: 384, data: d };
+  };
+  const reg = SR.registerBurst([noisy(1), noisy(2), noisy(3), noisy(4)], () => {}, { refIndex: 0 });
+  for (const d of reg.details) assert.ok(d.badFraction < 0.02, `noise badFraction ${d.badFraction}`);
+});
 test('defaultSelection keeps the reference and photos within 0.3 px', () => {
   const d = [{ err: 0.05 }, { err: 2 }, { err: 0.31 }, { err: 9 }];
   assert.deepEqual(SR.defaultSelection(d, 3), [true, false, false, true]);

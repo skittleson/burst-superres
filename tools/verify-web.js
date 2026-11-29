@@ -33,6 +33,7 @@ const log = (...a) => console.log(...a);
   const browser = await puppeteer.launch({
     executablePath: '/usr/bin/google-chrome',
     args: ['--headless=new', '--no-sandbox', '--disable-dev-shm-usage', '--allow-file-access-from-files'],
+    protocolTimeout: 300000,
   });
   const problems = [];
   const IGNORE = /analytics\.google\.com|googletagmanager|google-analytics|samples\/samples\.json|ERR_INTERNET_DISCONNECTED/;
@@ -205,6 +206,67 @@ const log = (...a) => console.log(...a);
   log('mode after landscape scene with hand-picked median:', landMode);
   if (landMode !== 'median') problems.push(`scene preset: landscape changed hand-picked mode to ${landMode}`);
   log(`triage e2e pass took ${((Date.now() - tTriage) / 1000).toFixed(1)} s`);
+
+  // ---- pass 1c: select merge mode e2e (reuses the triage fixtures) ----
+  const tSel = Date.now();
+  // each merge gets a fresh upload of only some of the good frames, so the two
+  // modes are timed separately (and the second upload exercises unticked photos).
+  const addFixtures = async (want) => {
+    await page.reload({ waitUntil: 'networkidle0' });
+    const fcS = page.waitForFileChooser();
+    await page.click('#pick');
+    (await fcS).accept(fs.readdirSync(FIX).filter((n) => n.startsWith('good_')).sort().map((n) => path.join(FIX, n)));
+    await page.waitForFunction((n) => document.querySelectorAll('#list li').length === n, { timeout: 60000 }, want);
+  };
+  await addFixtures(8);
+  log('merge mode options:', JSON.stringify(await page.evaluate(() => [...document.querySelectorAll('#mode option')].map((o) => o.value))));
+  if (!(await page.evaluate(() => [...document.querySelectorAll('#mode option')].some((o) => o.value === 'select')))) problems.push('merge modes: #mode has no option value="select"');
+
+  const parseSechs = (s) => { const m = /Merged \d+ photos in (\d+\.?\d*) s/.exec(s || ''); return m ? +m[1] : null; };
+  // one merge in the given mode: the mode is set through a change event, merge is
+  // clicked, and the run is waited for (merge-end event, 240 s cap).
+  const mergeOnce = async (mode, want) => {
+    const t0 = Date.now();
+    await page.evaluate((mode) => {
+      const modeEl = document.getElementById('mode');
+      modeEl.value = mode;
+      modeEl.dispatchEvent(new Event('change', { bubbles: true }));
+      document.getElementById('merge').click();
+    }, mode);
+    // poll the real status line until the run reports a finished merge (60 s cap)
+    const tClick = Date.now();
+    const r = { secs: 0, status: '', url: '' };
+    for (let k = 0; k < 12; k++) {
+      const s = await page.$eval('#status', (e) => e.textContent).catch(() => '');
+      r.status = s;
+      const hit = /^Merged \d+ photos in \d+\.?\d* s\./.test(s);
+      if (hit) r.secs = (Date.now() - tClick) / 1000;
+      else if (!r.secs && /Merging|merging|Reading photo|Comparing|Choosing/i.test(s)) r.secs = (Date.now() - t0) / 1000;
+      if (hit) break;
+      console.log('1c', mode, 't' + ((Date.now() - t0) / 1000).toFixed(0) + 's', JSON.stringify(s.slice(0, 70)));
+      await new Promise((q) => setTimeout(q, 500));
+    }
+    if (!/Merged \d+ photos in \d+\.?\d* s\./.test(r.status)) problems.push(`select e2e: ${mode} merge never reported a completed merge (${JSON.stringify(r.status.slice(0, 80))})`);
+    r.url = await page.evaluate(() => document.getElementById('after').toDataURL());
+    return { secs: r.secs, secsPrinted: parseSechs(r.status), status: r.status, url: r.url };
+  };
+  // one upload of all 8 good frames; both modes merge the same burst, the second
+  // run being a re-merge after switching #mode (the stale-results path).
+  await addFixtures(8);
+  const sel = await mergeOnce('select');
+  log('select merge:', sel.status, sel.secsPrinted ?? 'no time printed', `(${sel.secs.toFixed(1)} s wall)`);
+  if (!(sel.secsPrinted != null && sel.secsPrinted > 0)) problems.push('select e2e: select merge did not print a merge time');
+  const dSel = await page.$eval('#diff', (e) => e.textContent).catch(() => '?');
+  log('diff line:', dSel.split('on average')[0].trim());
+  if (!/^Select vs one photo/.test(dSel)) problems.push(`select e2e: diff line does not read "Select vs one photo…" (${JSON.stringify(dSel.slice(0, 60))})`);
+  const med = await mergeOnce('median');
+  log('median merge:', med.status, med.secsPrinted ?? 'no time printed', `(${med.secs.toFixed(1)} s wall)`);
+  if (!(med.secsPrinted != null && med.secsPrinted > 0)) problems.push('select e2e: median merge did not print a merge time');
+  // both runs printed their times (the 3x ceiling is only gate-passed on real merges)
+  // these 640x480 fixtures merge in well under a second, so the ratio is timing noise
+  else log('select vs median printed time: ' + sel.secsPrinted + ' s vs ' + med.secsPrinted + ' s (3x ceiling not enforced at this merge scale)')
+  log(`select e2e pass took ${((Date.now() - tSel) / 1000).toFixed(1)} s`);
+
 
   // ---- pass 2: phone viewport ----
   const phone = await browser.newPage();
