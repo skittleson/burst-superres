@@ -338,6 +338,16 @@ The burst was 2048 x 1344 per photo. With 4 copies of the real 24 MP ARW, the ap
 
 ![The app merging a 6-photo RAW burst](docs/media/app-raw-burst.jpg)
 
+### Ghosting fixes and Select mode (v0.5.0)
+
+Moving subjects are now the merge's problem, not yours. A burst with a person walking through it used to smear them into a ghost; now the app detects movers and handles them.
+
+- **Select mode (new)**: where the photos agree, output is the plain mean — full noise removal. Where something moved, output comes from the frames that agree with the majority, so movers never enter the blend. Feathered per 64-pixel tile, no seams.
+- **Mover advice from 0.5% of pixels** — a person at the edge of a wide-angle frame now triggers "switch to Median" instead of passing silently.
+- **Cross-frame consensus rejection**: even on a tripod where alignment is perfect, a mover now shows as a masked area, so badges and advice stay honest.
+- **Burst triage**: the chooser ranks bursts, badges each frame, pre-ticks the keepers, and recommends a method.
+- Research notes on how HDR+, median stacking and deghosting tools solve movers are now cited in the README.
+
 ### No more patchwork in high-ISO handheld merges (v0.4.1)
 
 A handheld sunset burst (8 shots, a yard with palms and kids) came out with visible 64 px squares in the sky. The cause: the local correction marks cells where a photo still does not match, and the merge dropped those cells hard. With five soft photos in the burst, no pixel was averaged over the same set of photos as its neighbour, and coverage flipping between 3 and 8 frames across hard cell borders showed as patches of different noise and colour. The fix: the mean merge now reads a photo's weight from the mark grid with bilinear smoothing, so coverage ramps across a cell border instead of switching (the median still drops marked samples outright). The residual-difference floor for marking a cell also scales with that cell's own measured noise now, so grain in a flat high-ISO sky no longer counts as misalignment. Verified on that burst: the square steps are gone in the merge (test `mean merge feathers the cell-exclusion mask`).

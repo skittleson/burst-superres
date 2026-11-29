@@ -39,8 +39,8 @@ function webIndex(html, withSamples = false) {
     '<link rel="stylesheet" href="style.css">\n<link rel="stylesheet" href="web.css">');
   html = replaceOnce(html, '</h1>',
     `</h1>\n  <a class="get-app" href="${RELEASES}" target="_blank" rel="noopener">Get the desktop app</a>`);
-  html = replaceOnce(html, '<span class="muted">v0.4.1 · Runs offline. Your photos never leave this computer.</span>',
-    '<span class="muted">v0.4.1 · Runs in your browser. Your photos are never uploaded. ' +
+  html = replaceOnce(html, '<span class="muted">v0.5.0 · Runs offline. Your photos never leave this computer.</span>',
+    '<span class="muted">v0.5.0 · Runs in your browser. Your photos are never uploaded. ' +
     '<a href="#" id="statsToggle" title="Google Analytics counts visits and merges: numbers and settings only, never photos or file names">Usage stats</a></span>');
   html = replaceOnce(html, '<button id="pickFolder">Choose folder…</button>\n      </div>',
     '<button id="pickFolder">Choose folder…</button>\n      </div>\n      <button id="sample" class="sample" hidden></button>');

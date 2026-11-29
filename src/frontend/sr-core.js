@@ -1109,7 +1109,7 @@ function createSRCore() {
           const i1 = Math.min(i0 + 1, tilesX - 1);
           const t00 = chosen[j0 * tilesX + i0], t10 = chosen[j0 * tilesX + i1];
           const t01 = chosen[j1 * tilesX + i0], t11 = chosen[j1 * tilesX + i1];
-          const w00 = (1 - fx) * (1 - fy), w10 = fx * (1 - fy), w01 = (1 - fx) * fy, w11 = fx * fy;
+          const w00 = (1 - ix) * (1 - jy), w10 = ix * (1 - jy), w01 = (1 - ix) * jy, w11 = ix * jy;
           // okAt-style ramp: stay fully on the mean until neighbours' weight
           // builds up, so a mover's tile never bleeds mean into its own pixels
           const fw = clamp((w00 * wt[j0 * tilesX + i0] + w10 * wt[j0 * tilesX + i1]

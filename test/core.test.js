@@ -201,6 +201,49 @@ test('select merge denoises sky-like noise (all tiles agree → w~0 → equals m
   assert.ok(maxDiff <= 2, `maxDiff ${maxDiff}`);
 });
 
+test('select merge has no rainbow static on a dark textured burst with per-region disagreement', () => {
+  // Real-phone regression: where feathered weight fw > 0 the blend of chosen
+  // tiles must be a proper convex bilinear, never extrapolation. A static
+  // burst (one mover) must differ from the mean only mildly, everywhere.
+  const w = 256, h = 192;   // 4×3 output tiles
+  const base = (x, y) => 25 + 0.1 * x + 0.05 * y;   // dark gradient, luma 20-60
+  const waves = [[0.5, 0.3], [0.18, 0.6], [0.9, 0.1], [0.35, 0.35]];
+  const frames = [];
+  for (let k = 0; k < 4; k++) {
+    const d = new Uint8ClampedArray(w * h * 4);
+    const r = rng(300 + k);
+    const jx = 0.15 * (k - 1.5), jy = 0.1 * (k % 2);   // per-frame subpixel jitter via phase shift
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      let v = base(x, y);
+      for (const [fx, fy] of waves) v += 12 * Math.sin(fx * (x + jx) + fy * (y + jy));
+      v += 5 * (r() + r() + r() + r() - 2) / 2;       // per-frame noise σ≈5
+      const o = (y * w + x) * 4;
+      d[o] = d[o + 1] = d[o + 2] = v; d[o + 3] = 255;
+    }
+    frames.push({ width: w, height: h, data: d });
+  }
+  // 16×16 bright mover in frame 1 only, centered on a tile centre (224,160)
+  for (let y = 152; y < 168; y++) for (let x = 216; x < 232; x++) { const o = (y * w + x) * 4; frames[1].data[o] = frames[1].data[o + 1] = frames[1].data[o + 2] = 200; }
+  const warps = frames.map(() => SR.IDENTITY);
+  const sel = SR.merge(frames, warps, { scale: 1, mode: 'select' }), mean = SR.merge(frames, warps, { scale: 1, mode: 'mean' });
+  let static_ = 0;
+  for (let i = 0; i < w * h; i++) {
+    const o = i * 4;
+    const d = Math.max(Math.abs(sel.data[o] - mean.data[o]), Math.abs(sel.data[o + 1] - mean.data[o + 1]), Math.abs(sel.data[o + 2] - mean.data[o + 2]));
+    if (d > 60) static_++;
+  }
+  assert.equal(static_, 0, `static pixels ${static_}`);
+  // mover still dropped: select output at the mover stays within the envelope
+  // of the frames that don't carry it (mean smears it — covered by existing tests)
+  let selMax = 0, envMax = 0;
+  for (let y = 156; y < 164; y++) for (let x = 220; x < 228; x++) {
+    const o = (y * w + x) * 4;
+    selMax = Math.max(selMax, sel.data[o]);
+    envMax = Math.max(envMax, frames[0].data[o], frames[2].data[o], frames[3].data[o]);
+  }
+  assert.ok(selMax <= envMax + 10, `select max at mover ${selMax} vs envelope ${envMax}`);
+});
+
 test('select merge stays fast on a 1024×768 burst', () => {
   const G = waves(512, 384, 17);
   const frames = [G, G, G];

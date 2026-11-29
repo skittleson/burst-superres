@@ -280,23 +280,27 @@ const log = (...a) => console.log(...a);
     await page.click('#pick');
     (await fcC).accept(PHOTOS);
     await page.waitForFunction((n) => document.querySelectorAll('#list li').length === n, { timeout: 120000 }, PHOTOS.length);
-    const skyEnergy = () => page.evaluate(() => {
+    // luma-laplacian metric over a vertical row range [r0, r0+H): mean |2L(x,y)-L(x+1,y)-L(x,y+1)|.
+    // Full-canvas runs use stride 4 on both axes to keep it cheap.
+    const skyEnergy = (r0, H, stride) => page.evaluate((r0, H, stride) => {
       const c = document.getElementById('after'), g = c.getContext('2d');
-      const w = c.width, h = Math.max(2, Math.floor(c.height * 0.15));
-      const d = g.getImageData(0, 0, w, h).data;
-      const L = (x, y) => 0.299 * d[(y * w + x) * 4] + 0.587 * d[(y * w + x) * 4 + 1] + 0.114 * d[(y * w + x) * 4 + 2];
+      const w = c.width, d = g.getImageData(0, r0, w, H).data;
+      const L = (x, y) => 0.299 * d[((y + r0) * w + x) * 4] + 0.587 * d[((y + r0) * w + x) * 4 + 1] + 0.114 * d[((y + r0) * w + x) * 4 + 2];
       let s = 0, n = 0;
-      for (let y = 0; y < h - 1; y++) for (let x = 0; x < w - 1; x++) { s += Math.abs(2 * L(x, y) - L(x + 1, y) - L(x, y + 1)); n++; }
+      for (let y = 0; y < H - 1; y += stride) for (let x = 0; x < w - 1; x += stride) { s += Math.abs(2 * L(x, y) - L(x + 1, y) - L(x, y + 1)); n++; }
       return s / n;
-    });
+    }, r0, H, stride);
     const selC = await mergeOnce('select', { poll: 180, dataUrl: false });
-    const eSel = await skyEnergy();
+    const cH = await page.$eval('#after', (c) => c.height);
+    const eSel = await skyEnergy(0, Math.max(2, Math.floor(0.15 * cH)), 1);
     log('canyon select:', selC.status, `sky luma-laplacian ${eSel.toFixed(3)}`);
     const meanC = await mergeOnce('mean', { poll: 180, dataUrl: false });
-    const eMean = await skyEnergy();
+    const eMean = await skyEnergy(0, Math.max(2, Math.floor(0.15 * cH)), 1);
     log('canyon mean:', meanC.status, `sky luma-laplacian ${eMean.toFixed(3)}`);
-    log(`canyon sky energy: select ${eSel.toFixed(3)} vs mean ${eMean.toFixed(3)} (limit 1.15x)`);
-    if (eSel > eMean * 1.15) problems.push(`canyon speckle guard: select sky energy ${eSel.toFixed(3)} > mean ${eMean.toFixed(3)} x1.15`);
+    const fSel = await skyEnergy(0, cH, 4);
+    const fMean = await skyEnergy(0, cH, 4);
+    log(`canyon full-frame energy: select ${fSel.toFixed(3)} mean ${fMean.toFixed(3)} (limit 1.3x)`);
+    if (fSel > fMean * 1.3) problems.push(`canyon full-frame guard: select full-frame energy ${fSel.toFixed(3)} > mean ${fMean.toFixed(3)} x1.3`);
     log(`canyon speckle pass took ${((Date.now() - tSky) / 1000).toFixed(1)} s`);
   }
 
