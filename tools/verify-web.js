@@ -1,17 +1,21 @@
 #!/usr/bin/env node
-// Verification harness (dev only): serves dist/web, drives headless Chrome.
-// Checks: no console errors, service worker registers, manifest parses, the
-// merge pipeline works end to end through the real web UI (real canyon photos
-// uploaded through the file picker), and screenshots at desktop + phone sizes.
+// Verification harness (dev only, local: CI has no Chrome + global puppeteer):
+// serves dist/web, drives headless Chrome. Checks: no console errors, service
+// worker registers, manifest parses, the merge pipeline works end to end
+// through the real web UI (real canyon photos when present), burst chooser
+// triage + scene-guide presets on deterministic synthetic fixtures, and
+// screenshots at desktop + phone sizes.
+// Run: node tools/build-web.js && node tools/verify-web.js
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const puppeteer = require('/home/spencerkittleson/.nvm/versions/node/v25.5.0/lib/node_modules/lighthouse/node_modules/puppeteer-core');
 
 const ROOT = path.join(__dirname, '..', 'dist', 'web');
-const PHOTOS = fs.readdirSync('/home/spencerkittleson/Downloads/burst-canyon')
+const CANYON = '/home/spencerkittleson/Downloads/burst-canyon';
+const PHOTOS = fs.existsSync(CANYON) ? fs.readdirSync(CANYON)
   .filter((n) => /\.jpe?g$/i.test(n)).sort().slice(0, 4)
-  .map((n) => path.join('/home/spencerkittleson/Downloads/burst-canyon', n));
+  .map((n) => path.join(CANYON, n)) : [];
 const SHOT = (n) => path.join('/tmp/opencode', n);
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png',
   '.jpg': 'image/jpeg', '.webmanifest': 'application/manifest+json' };
@@ -66,6 +70,7 @@ const log = (...a) => console.log(...a);
   // merge through the file picker (real 24 MP canyon photos)
   await page.reload({ waitUntil: 'networkidle0' });
   page.on('requestfailed', (r) => { if (!IGNORE.test(r.url())) problems.push('request failed: ' + r.url()); });
+  if (!PHOTOS.length) { log('SKIP canyon photo pass: /home/spencerkittleson/Downloads/burst-canyon absent'); } else {
   const fc1 = page.waitForFileChooser();
   await page.click('#pick');
   (await fc1).accept(PHOTOS);
@@ -127,6 +132,79 @@ const log = (...a) => console.log(...a);
     if (d > 12) throw new Error('zoom ' + z + ': before/after misaligned (diff ' + d + ')');
   }
   await page.select('#zoom', 'fit');
+  }
+
+  // ---- pass 1b: burst chooser triage + scene presets, on synthetic fixtures
+  // (no personal photos needed): a 'good' burst (aligned frames + movers) and
+  // a 'bad' one (~40 px shifts that registration can't fix).
+  const FIX = '/tmp/opencode/e2e-triage';
+  fs.mkdirSync(FIX, { recursive: true });
+  const { PNG } = require('pngjs');
+  (() => {
+    const W = 640, H2 = 480, GRID = 16;
+    const hash = (x, y) => { let h = (x * 374761393 + y * 668265263) | 0; h = (h ^ (h >> 13)) * 1274126177 | 0; return ((h ^ (h >> 16)) >>> 0) / 4294967295; };
+    const tex = (x, y) => { const gx = Math.floor(x / GRID), gy = Math.floor(y / GRID), fx = x / GRID - gx, fy = y / GRID - gy;
+      const a = hash(gx, gy), b = hash(gx + 1, gy), c = hash(gx, gy + 1), d = hash(gx + 1, gy + 1);
+      return 90 + 120 * ((a * (1 - fx) + b * fx) * (1 - fy) + (c * (1 - fx) + d * fx) * fy); };
+    const MOVERS = [[60, 60], [190, 95], [310, 140], [140, 250], [420, 210], [250, 330], [500, 300], [90, 160]];
+    for (const [stem, shift] of [['good', () => [0, 0]], ['bad', (i) => [40 + 6 * i, 24 + 3 * i]]]) {
+      for (let i = 0; i < 8; i++) {
+        const [dx, dy] = shift(i);
+        const png = new PNG({ width: W, height: H2 });
+        for (let y = 0; y < H2; y++) for (let x = 0; x < W; x++) {
+          let v = tex(x + dx, y + dy);
+          const [mx, my] = MOVERS[i];
+          if (x >= mx && x < mx + 16 && y >= my && y < my + 16) v = 250;
+          const o = (W * y + x) << 2;
+          png.data[o] = png.data[o + 1] = png.data[o + 2] = Math.round(Math.min(255, Math.max(0, v)));
+          png.data[o + 3] = 255;
+        }
+        fs.writeFileSync(path.join(FIX, `${stem}_${i + 1}.png`), PNG.sync.write(png));
+      }
+    }
+  })();
+  const tTriage = Date.now();
+  await page.reload({ waitUntil: 'networkidle0' });
+  const fcT = page.waitForFileChooser();
+  await page.click('#pick');
+  (await fcT).accept(fs.readdirSync(FIX).sort().map((n) => path.join(FIX, n)));
+  try {
+    await page.waitForFunction(() => !document.getElementById('bursts').hidden, { timeout: 60000 });
+    const rows0 = await page.evaluate(() => [...document.querySelectorAll('#burstList button')].map((b) => b.textContent));
+    log('chooser rows:', JSON.stringify(rows0));
+    if (rows0.length !== 2) problems.push(`triage: expected 2 chooser rows, got ${rows0.length}`);
+    // wait for triage to land: every row must carry a recommendation span
+    await page.waitForFunction(() => [...document.querySelectorAll('#burstList button')].every((b) => /merge \d+|not enough aligned/.test(b.textContent)), { timeout: 60000 });
+    const triRows = await page.evaluate(() => [...document.querySelectorAll('#burstList li')].map((li) => ({
+      name: li.textContent.trim().split(' ')[0],
+      badges: li.querySelectorAll('.badge').length,
+      rec: (li.textContent.match(/merge \d+|not enough aligned/) || [''])[0],
+    })));
+    log('triaged rows:', JSON.stringify(triRows));
+    if (triRows[0].name !== 'good_1') problems.push(`triage ranking: first row should be good_1, got ${triRows[0].name}`);
+    for (const r of triRows) if (!r.badges) problems.push(`triage: row ${r.name} has no .badge elements`);
+    if (triRows.some((r) => r.name === 'bad_1' && r.rec !== 'not enough aligned')) problems.push('triage: bad burst row missing "not enough aligned" recommendation');
+    await page.screenshot({ path: SHOT('shot-chooser-triage.png') });
+    // pick the good burst: chooser hides, status names kept frames, ≥3 boxes ticked
+    await page.evaluate(() => [...document.querySelectorAll('#burstList button')].find((b) => b.textContent.includes('good_1')).click());
+    await page.waitForFunction(() => document.getElementById('bursts').hidden && /best-aligned frames/.test(document.getElementById('status').textContent), { timeout: 60000 });
+    const ticked = await page.evaluate(() => document.querySelectorAll('#list input[data-inc]:checked').length);
+    log('kept frames ticked after picking good burst:', ticked);
+    if (ticked < 3) problems.push(`triage: expected >=3 ticked photos, got ${ticked}`);
+  } catch (e) {
+    problems.push('triage e2e: ' + e.message + ' | status: ' + await page.$eval('#status', (el) => el.textContent).catch(() => '?'));
+  }
+  // scene-guide presets: crowd picks median; a hand-picked mode survives a switch
+  await page.select('#sceneSel', 'crowd');
+  const crowdMode = await page.$eval('#mode', (e) => e.value);
+  log('mode after crowd scene:', crowdMode);
+  if (crowdMode !== 'median') problems.push(`scene preset: crowd should set mode=median, got ${crowdMode}`);
+  await page.evaluate(() => { const m = document.getElementById('mode'); m.value = 'median'; m.dispatchEvent(new Event('change', { bubbles: true })); });
+  await page.select('#sceneSel', 'landscape');
+  const landMode = await page.$eval('#mode', (e) => e.value);
+  log('mode after landscape scene with hand-picked median:', landMode);
+  if (landMode !== 'median') problems.push(`scene preset: landscape changed hand-picked mode to ${landMode}`);
+  log(`triage e2e pass took ${((Date.now() - tTriage) / 1000).toFixed(1)} s`);
 
   // ---- pass 2: phone viewport ----
   const phone = await browser.newPage();
