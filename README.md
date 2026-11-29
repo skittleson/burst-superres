@@ -464,6 +464,19 @@ The code uses no platform-only APIs. `Uint8Array.prototype.toBase64` has a fallb
 - A first-visit prompt to pick a scene guide (City/street and Astro/night sky guides now exist alongside Landscape, Night and Handheld).
 - Camera capture: verify Max res actually reaches the 50 MP still on more phones (it worked on a Galaxy S25); iOS has no ImageCapture, so it stays Chrome-only unless a fallback is worth building.
 
+## Research notes: movers and ghosts
+
+A merge only averages what agrees between frames. When something moves — a person, a car — a plain mean paints every position on top of each other. That ghost is not a bug to tune away; it is what averaging means. The published solutions all boil down to: detect disagreement, then take the merge from the frames that agree.
+
+- HDR+ (Google, SIGGRAPH Asia 2016) divides the frame into tiles and selects the single best-aligned frame per tile instead of averaging weights; a second patch pass against only the selected frames restores detail. Moving subjects never enter the blend. [Paper](https://static.googleusercontent.com/media/hdrplusdata.org/en//hdrplus.pdf) · [MIT computational photography book chapter](https://people.csail.mit.edu/fredo/comp-photo-book/10-multiple-exposure-imaging-04-application-to-cell-phones-hdr-and-burst-imaging.html)
+- Median stacking (Photoshop image stacks, the tourist-removal workflow): a person present in under half the frames vanishes; a person standing still for more than half survives. This is why the app recommends Median when it detects movers, and why the crowd guide says keep them walking. [Adobe image stacks docs](https://helpx.adobe.com/photoshop/using/image-stacks.html) · [photo.stackexchange on blending out people](https://photo.stackexchange.com/questions/20953/how-do-i-blend-multiple-photos-to-remove-random-people-from-the-background)
+- Median Threshold Bitmaps (also in OpenCV as AlignMTB): align on binarized medians and exclude pixels inside a small tolerance band around the median before merging — the exclusion-band idea our per-cell rejection borrows. [OpenCV AlignMTB](https://docs.opencv.org/5.0/main_modules/classcv_1_1AlignMTB.html)
+- Patch-based reconstruction for dynamic scenes (Sen et al. 2012 and successors): alignment and merge decided per patch, not per frame. [Paper](https://people.engr.tamu.edu/nimak/Data/SIGASIA12_HDR_PatchBasedReconstruction_LoRes.pdf)
+- Burst denoising research agrees on the same shape: fusion weights must be decided per patch, per frame. [Kernel prediction](https://arxiv.org/pdf/1712.02327v2) · [Variance-stabilized raw burst denoising](https://arxiv.org/abs/2205.04721)
+- HDR tools deghost the same way: fill disagreeing regions from one frame rather than blend. [Deghosting guide](https://emrldlabs.com/blog/fix-hdr-ghosting-moving-subjects-bracketed-merge/)
+
+Measured in this repo: a trimmed mean was tried as a middle ground between Mean and Median and lost variance on clean pixels without fixing movers (docs/ROADMAP.md Q3). Per-tile best-frame selection (the HDR+ move) is the next merge mode on the roadmap.
+
 ## Credit
 
 The method and the original Python/OpenCV code come from chapter 7 of the Sony A6000/A6400 Hacking Guide and `image_utils.py` in [dslrCameraPowerRename](https://github.com/skittleson/dslrCameraPowerRename).

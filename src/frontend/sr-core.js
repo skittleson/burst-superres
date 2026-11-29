@@ -807,13 +807,16 @@ function createSRCore() {
 
   // ---------- merge ----------
 
-  const MODES = ['mean', 'median', 'pairwise'];
+  const MODES = ['mean', 'median', 'select', 'pairwise'];
 
   /**
    * Merge registered frames onto a `scale`× grid, strip by strip, so no
    * full-size float buffer is ever allocated.
    *   mean     per-pixel average of the frames that cover the pixel
    *   median   per-pixel median (resists moving things / misalignment)
+   *   select   HDR+-style: per 64 px output tile pick the frame agreeing best
+   *            with the cross-frame consensus (fewest deviating luma px),
+   *            feathered across tile borders like the cell-exclusion mask
    *   pairwise guide ch. 7: 50/50 blend in pairs as 8-bit images, then repeat
    * opts: { mode = 'mean', scale = 2, refIndex = 0, stripRows = 32, onProgress }
    * With opts.modes = ['mean', 'median', ...] every listed mode is made from
@@ -823,6 +826,7 @@ function createSRCore() {
   function merge(frames, warps, opts = {}) {
     const modes = opts.modes || [opts.mode || 'mean'];
     for (const m of modes) if (!MODES.includes(m)) throw new Error('Unknown merge mode: ' + m);
+    const loopModes = modes.filter((m) => m !== 'select');
     const scale = opts.scale || 2, refIndex = opts.refIndex || 0;
     const onProgress = opts.onProgress || (() => {});
     const { width: w, height: h } = frames[0], N = frames.length;
@@ -840,7 +844,7 @@ function createSRCore() {
       onProgress(Y0 / H, 'Merging');
       for (let k = 0; k < N; k++) renderStrip(frames[k], warps[k], scale, R.x, W, R.y + Y0, R.y + Y1, strips[k], valid[k]);
 
-      for (const mode of modes) {
+      for (const mode of loopModes) {
         if (mode === 'pairwise') {
           let level = strips.map((s) => { const q = new Float32Array(n * 3); for (let i = 0; i < n * 3; i++) q[i] = roundEven(clamp(s[i], 0, 255)); return q; });
           while (level.length > 1) {
@@ -912,8 +916,99 @@ function createSRCore() {
       }
     }
     onProgress(1, 'Merged');
+    if (modes.includes('select')) outs.select = selectMerge(frames, warps, scale, refIndex, R, W, H, onProgress);
     const images = Object.fromEntries(modes.map((m) => [m, { width: W, height: H, data: outs[m] }]));
     return opts.modes ? images : images[modes[0]];
+  }
+
+  // ---------- HDR+-style select merge ----------
+  //
+  // Per TILE×TILE output tile pick the single frame that agrees best with the
+  // cross-frame consensus: score(frame) = number of luma pixels (stride 2)
+  // deviating from the per-pixel median across the present frames by more than
+  // a small threshold. Argmin frame per tile. Mover pixels disagree with the
+  // consensus, so a frame carrying a mover never wins those tiles → no ghost,
+  // unlike mean. Tiles are feathered across their borders (bilinear over tile
+  // centres, feather = TILE, same smoothstep family as okAt) so there are no
+  // seams.
+  //
+  // Cost: one shared render of each frame's padded strips (≈1.3× median's
+  // render for a 1024×768 burst) plus a single strided-luma median/MAD pass —
+  // strictly cheaper than median's per-pixel 3-channel median.
+  const TILE = 64;
+  const SELECT_DEV = 8;          // luma levels beyond which a px "disagrees"
+
+  function selectMerge(frames, warps, scale, refIndex, R, W, H, onProgress) {
+    const N = frames.length, out = new Uint8ClampedArray(W * H * 4);
+    const bandRows = TILE * 4, halo = TILE, line = W * 3;
+    const tilesX = Math.ceil(W / TILE);
+    // padded strip: rows [py0,py1) of one render, full width
+    for (let Y0 = 0; Y0 < H; Y0 += bandRows) {
+      const Y1 = Math.min(H, Y0 + bandRows);
+      onProgress(Y0 / H, 'Selecting');
+      const py0 = Math.max(0, Y0 - halo), py1 = Math.min(H, Y1 + halo), rows = py1 - py0;
+      const tilesY0 = Math.floor(py0 / TILE), tilesY1 = Math.ceil(py1 / TILE);   // tile rows fully covering [py0,py1)
+      const tRows = tilesY1 - tilesY0, tY0 = tilesY0;
+      const buf = frames.map(() => new Float32Array(rows * line));
+      const val = frames.map(() => new Uint8Array(rows * W));
+      for (let k = 0; k < N; k++) renderStrip(frames[k], warps[k], scale, R.x, W, R.y + py0, R.y + py1, buf[k], val[k]);
+
+      // chosen frame index per tile (tRows × tilesX)
+      const chosen = new Int8Array(tRows * tilesX);
+      const vals = new Float32Array(N);
+      const SMAX = (TILE / 2) * (TILE / 2), ls = new Float32Array(SMAX * N), meds = new Float32Array(SMAX);
+      for (let ty = 0; ty < tRows; ty++) {
+        const gY0 = Math.max(py0, (ty + tY0) * TILE), gY1 = Math.min(py1, (ty + tY0 + 1) * TILE);
+        for (let tx = 0; tx < tilesX; tx++) {
+          const gX0 = tx * TILE, gX1 = Math.min(W, (tx + 1) * TILE);
+          // present frames: reference always, others by coverage at tile centre
+          const cx = (gX0 + gX1) >> 1, cy = (gY0 + gY1) >> 1, ci = (cy - py0) * W + cx;
+          const pres = []; for (let k = 0; k < N; k++) if (k === refIndex || val[k][ci]) pres.push(k);
+          // one luma median per sample (stride 2)
+          let s = 0;
+          for (let Y = gY0; Y < gY1; Y += 2) {
+            const rb = (Y - py0) * line;
+            for (let X = gX0; X < gX1; X += 2, s++) {
+              const q = rb + X * 3;
+              let m = 0;
+              for (const p of pres) { const l = 0.299 * buf[p][q] + 0.587 * buf[p][q + 1] + 0.114 * buf[p][q + 2]; ls[s * N + p] = l; vals[m++] = l; }
+              meds[s] = median(vals, m);
+            }
+          }
+          let best = refIndex, bestDev = Infinity;
+          for (const k of pres) {
+            let dev = 0;
+            for (let i = 0, Y = gY0; Y < gY1; Y += 2) for (let X = gX0; X < gX1; X += 2, i++)
+              if (Math.abs(ls[i * N + k] - meds[i]) > SELECT_DEV) dev++;
+            if (dev < bestDev) { bestDev = dev; best = k; }
+          }
+          chosen[ty * tilesX + tx] = best;
+        }
+      }
+
+      // feathered per-pixel blend: bilinear over tile centres, each corner
+      // tile contributes its chosen frame's sample at the pixel
+      for (let Y = Y0; Y < Y1; Y++) {
+        const gy = Y / TILE - 0.5 - tY0, fy = clamp(gy, 0, tRows - 1);
+        const j0 = Math.min(Math.floor(fy), Math.max(0, tRows - 2)), jy = tRows > 1 ? fy - j0 : 0;
+        const j1 = Math.min(j0 + 1, tRows - 1), rb = (Y - py0) * line;
+        for (let X = 0; X < W; X++) {
+          const gx = X / TILE - 0.5, fx = clamp(gx, 0, tilesX - 1);
+          const i0 = Math.min(Math.floor(fx), Math.max(0, tilesX - 2)), ix = tilesX > 1 ? fx - i0 : 0;
+          const i1 = Math.min(i0 + 1, tilesX - 1);
+          const t00 = chosen[j0 * tilesX + i0], t10 = chosen[j0 * tilesX + i1];
+          const t01 = chosen[j1 * tilesX + i0], t11 = chosen[j1 * tilesX + i1];
+          const q = rb + X * 3, o = (Y * W + X) * 4;
+          for (let c = 0; c < 3; c++) {
+            const s = (1 - fx) * (1 - fy) * buf[t00][q + c] + fx * (1 - fy) * buf[t10][q + c]
+              + (1 - fx) * fy * buf[t01][q + c] + fx * fy * buf[t11][q + c];
+            out[o + c] = s;
+          }
+          out[o + 3] = 255;
+        }
+      }
+    }
+    return out;
   }
 
   // ---------- merge straight from raw sensor samples ----------

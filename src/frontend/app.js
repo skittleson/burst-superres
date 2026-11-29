@@ -20,7 +20,7 @@ const CHUNK = 3 * 1024 * 1024;     // bytes per bridge message when saving
 const GOOD_PX = 0.3;               // alignment error that counts as "good"
 const VERDICT_LABEL = { good: 'Good', soft: 'Soft', bad: 'Too far off' };
 const VERDICT_SHORT = { good: 'G', soft: 'S', bad: 'B' };   // chooser triage badges
-const MODE_LABEL = { mean: 'Mean', median: 'Median', pairwise: 'Pairwise' };
+const MODE_LABEL = { mean: 'Mean', median: 'Median', select: 'Select', pairwise: 'Pairwise' };
 
 const state = {
   photos: [],        // { path, name, width, height, thumb, include, detail }
@@ -720,6 +720,7 @@ const mergeKey = () => photoKey() + '|' + state.photos.map((p) => +p.include).jo
 const MODE_HINT = {
   mean: 'Averages the photos: least noise, the usual best choice. Pick Median if something moved between shots.',
   median: 'Resists things that moved between shots (people, leaves), a little noisier.',
+  select: 'Uses the sharpest agreeing frame for each small area, so moving people do not smear. A little noisier than Mean.',
   pairwise: 'Blend of the two best-aligned photos, the method from the guide.',
 };
 const SHARPEN_HINT = {

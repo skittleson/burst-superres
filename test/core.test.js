@@ -146,6 +146,49 @@ test('median merge removes movers present in under half the frames', () => {
   assert.ok(meanDev > 50, `mean maxDev ${meanDev}`);
 });
 
+test('select merge equals mean on agreeing frames', () => {
+  const f = waves(60, 40, 5);
+  const r = rng(11);
+  const d = new Uint8ClampedArray(f.data);
+  for (let i = 0; i < d.length; i += 4) { const n = r() < 0.5 ? -1 : 1; d[i] += n; d[i + 1] += n; d[i + 2] += n; }
+  const frame = { width: f.width, height: f.height, data: d };
+  const frames = [frame, frame, frame];
+  const warps = frames.map(() => SR.IDENTITY);
+  const sel = SR.merge(frames, warps, { mode: 'select' }), mean = SR.merge(frames, warps, { mode: 'mean' });
+  let maxDiff = 0;
+  for (let i = 0; i < sel.data.length; i++) maxDiff = Math.max(maxDiff, Math.abs(sel.data[i] - mean.data[i]));
+  assert.ok(maxDiff <= 1, `maxDiff ${maxDiff}`);
+});
+
+test('select merge drops a small mover present in one of three frames', () => {
+  const w = 128, h = 64, bg = 90;
+  const flat = () => { const d = new Uint8ClampedArray(w * h * 4); for (let i = 0; i < w * h; i++) { d[i * 4] = bg; d[i * 4 + 1] = bg; d[i * 4 + 2] = bg; d[i * 4 + 3] = 255; } return { width: w, height: h, data: d }; };
+  const frames = [flat(), flat(), flat()];
+  // 12×12 bright "mover" in frame 1 only, straddling the x=64 tile border
+  for (let y = 26; y < 38; y++) for (let x = 58; x < 70; x++) { const o = (y * w + x) * 4; frames[1].data[o] = frames[1].data[o + 1] = frames[1].data[o + 2] = 255; }
+  const warps = frames.map(() => SR.IDENTITY);
+  const sel = SR.merge(frames, warps, { scale: 1, mode: 'select' });
+  let selDev = 0;
+  for (let i = 0; i < w * h; i++) selDev = Math.max(selDev, Math.abs(sel.data[i * 4] - bg));
+  assert.ok(selDev <= 2, `select maxDev ${selDev}`);
+  // sanity: a mean merge smears the mover strongly
+  const mean = SR.merge(frames, warps, { scale: 1, mode: 'mean' });
+  let meanDev = 0;
+  for (let i = 0; i < w * h; i++) meanDev = Math.max(meanDev, Math.abs(mean.data[i * 4] - bg));
+  assert.ok(meanDev > 50, `mean maxDev ${meanDev}`);
+});
+
+test('select merge stays fast on a 1024×768 burst', () => {
+  const G = waves(512, 384, 17);
+  const frames = [G, G, G];
+  const warps = frames.map(() => SR.IDENTITY);
+  SR.merge(frames, warps, { mode: 'median' });                              // warm
+  const t0 = Date.now();
+  SR.merge(frames, warps, { mode: 'select' });
+  const dt = Date.now() - t0;
+  assert.ok(dt < 3000, `select took ${dt} ms`);
+});
+
 test('pairwise of 4 frames ≈ mean (it is a mean with 8-bit rounding between stages)', () => {
   const G = waves(240, 180, 13);
   const shifts = [[0, 0], [1.2, -0.4], [-0.6, 0.9], [0.3, 1.5]];
