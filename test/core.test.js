@@ -178,6 +178,29 @@ test('select merge drops a small mover present in one of three frames', () => {
   assert.ok(meanDev > 50, `mean maxDev ${meanDev}`);
 });
 
+test('select merge denoises sky-like noise (all tiles agree → w~0 → equals mean)', () => {
+  // smooth gradient + per-frame independent noise (σ≈6): noise makes MAD picks
+  // random per tile, so pure select leaves speckle; hybrid must collapse to mean
+  const w = 96, h = 64;
+  const base = (x, y) => 90 + 0.6 * x + 0.4 * y;
+  const frames = [];
+  for (let k = 0; k < 4; k++) {
+    const d = new Uint8ClampedArray(w * h * 4);
+    const r = rng(100 + k);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const n = 6 * (r() + r() + r() + r() - 2) / 2;   // ~N(0,6) via Irwin–Hall
+      const v = base(x, y) + n, o = (y * w + x) * 4;
+      d[o] = d[o + 1] = d[o + 2] = v; d[o + 3] = 255;
+    }
+    frames.push({ width: w, height: h, data: d });
+  }
+  const warps = frames.map(() => SR.IDENTITY);
+  const sel = SR.merge(frames, warps, { scale: 1, mode: 'select' }), mean = SR.merge(frames, warps, { scale: 1, mode: 'mean' });
+  let maxDiff = 0;
+  for (let i = 0; i < sel.data.length; i++) maxDiff = Math.max(maxDiff, Math.abs(sel.data[i] - mean.data[i]));
+  assert.ok(maxDiff <= 2, `maxDiff ${maxDiff}`);
+});
+
 test('select merge stays fast on a 1024×768 burst', () => {
   const G = waves(512, 384, 17);
   const frames = [G, G, G];

@@ -720,7 +720,7 @@ const mergeKey = () => photoKey() + '|' + state.photos.map((p) => +p.include).jo
 const MODE_HINT = {
   mean: 'Averages the photos: least noise, the usual best choice. Pick Median if something moved between shots.',
   median: 'Resists things that moved between shots (people, leaves), a little noisier.',
-  select: 'Uses the sharpest agreeing frame for each small area, so moving people do not smear. A little noisier than Mean.',
+  select: 'Means the photos where they agree and takes the agreeing frame where something moved. Use it when movers ghost in Mean; slightly less clean than Mean on still scenes.',
   pairwise: 'Blend of the two best-aligned photos, the method from the guide.',
 };
 const SHARPEN_HINT = {

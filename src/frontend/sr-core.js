@@ -1050,8 +1050,10 @@ function createSRCore() {
       const val = frames.map(() => new Uint8Array(rows * W));
       for (let k = 0; k < N; k++) renderStrip(frames[k], warps[k], scale, R.x, W, R.y + py0, R.y + py1, buf[k], val[k]);
 
-      // chosen frame index per tile (tRows × tilesX)
+      // chosen frame index per tile (tRows × tilesX) and disagreement weight w
+      // (0 = frames only differ by noise → output the mean; 1 = mover → select)
       const chosen = new Int8Array(tRows * tilesX);
+      const wt = new Float32Array(tRows * tilesX);
       const vals = new Float32Array(N);
       const SMAX = (TILE / 2) * (TILE / 2), ls = new Float32Array(SMAX * N), meds = new Float32Array(SMAX);
       for (let ty = 0; ty < tRows; ty++) {
@@ -1080,11 +1082,22 @@ function createSRCore() {
             if (dev < bestDev) { bestDev = dev; best = k; }
           }
           chosen[ty * tilesX + tx] = best;
+          // hybrid weight w: fraction of samples where ANY present frame leaves
+          // the MTB band. Cell noise is approximated by the tile's own mean
+          // max-deviation from consensus (no cellNoise grid plumbed in here).
+          // Saturates a quarter of MTB_CELL_FRAC so a small mover flips its tile.
+          let spread = 0;
+          for (let i = 0; i < s; i++) { let mx = 0; for (const p of pres) { const d = Math.abs(ls[i * N + p] - meds[i]); if (d > mx) mx = d; } spread += mx; }
+          const band = Math.max(MTB_FLOOR_LEVELS, MTB_NOISE_MULT * spread / s);
+          let over = 0;
+          for (let i = 0; i < s; i++) { let mx = 0; for (const p of pres) { const d = Math.abs(ls[i * N + p] - meds[i]); if (d > mx) mx = d; } if (mx > band) over++; }
+          wt[ty * tilesX + tx] = Math.min(1, 4 * over / (s * MTB_CELL_FRAC));
         }
       }
 
       // feathered per-pixel blend: bilinear over tile centres, each corner
-      // tile contributes its chosen frame's sample at the pixel
+      // tile contributes its chosen frame's sample; w (feathered the same way)
+      // mixes toward the plain mean where frames agree (full denoise).
       for (let Y = Y0; Y < Y1; Y++) {
         const gy = Y / TILE - 0.5 - tY0, fy = clamp(gy, 0, tRows - 1);
         const j0 = Math.min(Math.floor(fy), Math.max(0, tRows - 2)), jy = tRows > 1 ? fy - j0 : 0;
@@ -1095,11 +1108,18 @@ function createSRCore() {
           const i1 = Math.min(i0 + 1, tilesX - 1);
           const t00 = chosen[j0 * tilesX + i0], t10 = chosen[j0 * tilesX + i1];
           const t01 = chosen[j1 * tilesX + i0], t11 = chosen[j1 * tilesX + i1];
-          const q = rb + X * 3, o = (Y * W + X) * 4;
+          const w00 = (1 - fx) * (1 - fy), w10 = fx * (1 - fy), w01 = (1 - fx) * fy, w11 = fx * fy;
+          // okAt-style ramp: stay fully on the mean until neighbours' weight
+          // builds up, so a mover's tile never bleeds mean into its own pixels
+          const fw = clamp((w00 * wt[j0 * tilesX + i0] + w10 * wt[j0 * tilesX + i1]
+            + w01 * wt[j1 * tilesX + i0] + w11 * wt[j1 * tilesX + i1] - 0.25) / 0.5, 0, 1);
+          const q = rb + X * 3, o = (Y * W + X) * 4, pi = (Y - py0) * W + X;
+          let den = 0; for (let k = 0; k < N; k++) if (k === refIndex || val[k][pi]) den++;
           for (let c = 0; c < 3; c++) {
-            const s = (1 - fx) * (1 - fy) * buf[t00][q + c] + fx * (1 - fy) * buf[t10][q + c]
-              + (1 - fx) * fy * buf[t01][q + c] + fx * fy * buf[t11][q + c];
-            out[o + c] = s;
+            const sel = w00 * buf[t00][q + c] + w10 * buf[t10][q + c] + w01 * buf[t01][q + c] + w11 * buf[t11][q + c];
+            let mn = 0; for (let k = 0; k < N; k++) if (k === refIndex || val[k][pi]) mn += buf[k][q + c];
+            mn /= den;
+            out[o + c] = mn + fw * (sel - mn);
           }
           out[o + 3] = 255;
         }
