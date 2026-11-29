@@ -225,7 +225,10 @@ const log = (...a) => console.log(...a);
   const parseSechs = (s) => { const m = /Merged \d+ photos in (\d+\.?\d*) s/.exec(s || ''); return m ? +m[1] : null; };
   // one merge in the given mode: the mode is set through a change event, merge is
   // clicked, and the run is waited for (merge-end event, 240 s cap).
-  const mergeOnce = async (mode, want) => {
+  // opts.poll: status polls (fixtures finish in a few; real canyon merges need
+  // ~30 s). opts.dataUrl: skip the toDataURL readback (a 48 MP PNG over CDP is
+  // needlessly huge); the sky-speckle pass reads #after directly instead.
+  const mergeOnce = async (mode, { poll = 12, dataUrl = true } = {}) => {
     const t0 = Date.now();
     await page.evaluate((mode) => {
       const modeEl = document.getElementById('mode');
@@ -233,21 +236,21 @@ const log = (...a) => console.log(...a);
       modeEl.dispatchEvent(new Event('change', { bubbles: true }));
       document.getElementById('merge').click();
     }, mode);
-    // poll the real status line until the run reports a finished merge (60 s cap)
+    // poll the real status line until the run reports a finished merge
     const tClick = Date.now();
     const r = { secs: 0, status: '', url: '' };
-    for (let k = 0; k < 12; k++) {
+    for (let k = 0; k < poll; k++) {
       const s = await page.$eval('#status', (e) => e.textContent).catch(() => '');
       r.status = s;
       const hit = /^Merged \d+ photos in \d+\.?\d* s\./.test(s);
       if (hit) r.secs = (Date.now() - tClick) / 1000;
       else if (!r.secs && /Merging|merging|Reading photo|Comparing|Choosing/i.test(s)) r.secs = (Date.now() - t0) / 1000;
       if (hit) break;
-      console.log('1c', mode, 't' + ((Date.now() - t0) / 1000).toFixed(0) + 's', JSON.stringify(s.slice(0, 70)));
+      if (k % 8 === 0) console.log('1c', mode, 't' + ((Date.now() - t0) / 1000).toFixed(0) + 's', JSON.stringify(s.slice(0, 70)));
       await new Promise((q) => setTimeout(q, 500));
     }
     if (!/Merged \d+ photos in \d+\.?\d* s\./.test(r.status)) problems.push(`select e2e: ${mode} merge never reported a completed merge (${JSON.stringify(r.status.slice(0, 80))})`);
-    r.url = await page.evaluate(() => document.getElementById('after').toDataURL());
+    if (dataUrl) r.url = await page.evaluate(() => document.getElementById('after').toDataURL());
     return { secs: r.secs, secsPrinted: parseSechs(r.status), status: r.status, url: r.url };
   };
   // one upload of all 8 good frames; both modes merge the same burst, the second
@@ -266,6 +269,36 @@ const log = (...a) => console.log(...a);
   // these 640x480 fixtures merge in well under a second, so the ratio is timing noise
   else log('select vs median printed time: ' + sel.secsPrinted + ' s vs ' + med.secsPrinted + ' s (3x ceiling not enforced at this merge scale)')
   log(`select e2e pass took ${((Date.now() - tSel) / 1000).toFixed(1)} s`);
+
+  // ---- pass 1c (real canyon): noise-speckle guard. Select must not add sky
+  // speckle over mean — the regression a mean-favoured tuning used to hide.
+  // Top 15% of #after (flat sky): mean |2L(x,y)-L(x+1,y)-L(x,y+1)|.
+  if (!PHOTOS.length) { log('SKIP canyon select/mean speckle pass: no canyon photos'); } else {
+    const tSky = Date.now();
+    await page.reload({ waitUntil: 'networkidle0' });
+    const fcC = page.waitForFileChooser();
+    await page.click('#pick');
+    (await fcC).accept(PHOTOS);
+    await page.waitForFunction((n) => document.querySelectorAll('#list li').length === n, { timeout: 120000 }, PHOTOS.length);
+    const skyEnergy = () => page.evaluate(() => {
+      const c = document.getElementById('after'), g = c.getContext('2d');
+      const w = c.width, h = Math.max(2, Math.floor(c.height * 0.15));
+      const d = g.getImageData(0, 0, w, h).data;
+      const L = (x, y) => 0.299 * d[(y * w + x) * 4] + 0.587 * d[(y * w + x) * 4 + 1] + 0.114 * d[(y * w + x) * 4 + 2];
+      let s = 0, n = 0;
+      for (let y = 0; y < h - 1; y++) for (let x = 0; x < w - 1; x++) { s += Math.abs(2 * L(x, y) - L(x + 1, y) - L(x, y + 1)); n++; }
+      return s / n;
+    });
+    const selC = await mergeOnce('select', { poll: 180, dataUrl: false });
+    const eSel = await skyEnergy();
+    log('canyon select:', selC.status, `sky luma-laplacian ${eSel.toFixed(3)}`);
+    const meanC = await mergeOnce('mean', { poll: 180, dataUrl: false });
+    const eMean = await skyEnergy();
+    log('canyon mean:', meanC.status, `sky luma-laplacian ${eMean.toFixed(3)}`);
+    log(`canyon sky energy: select ${eSel.toFixed(3)} vs mean ${eMean.toFixed(3)} (limit 1.15x)`);
+    if (eSel > eMean * 1.15) problems.push(`canyon speckle guard: select sky energy ${eSel.toFixed(3)} > mean ${eMean.toFixed(3)} x1.15`);
+    log(`canyon speckle pass took ${((Date.now() - tSky) / 1000).toFixed(1)} s`);
+  }
 
 
   // ---- pass 2: phone viewport ----

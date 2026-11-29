@@ -1086,11 +1086,12 @@ function createSRCore() {
           // the MTB band. Cell noise is approximated by the tile's own mean
           // max-deviation from consensus (no cellNoise grid plumbed in here).
           // Saturates a quarter of MTB_CELL_FRAC so a small mover flips its tile.
-          let spread = 0;
-          for (let i = 0; i < s; i++) { let mx = 0; for (const p of pres) { const d = Math.abs(ls[i * N + p] - meds[i]); if (d > mx) mx = d; } spread += mx; }
-          const band = Math.max(MTB_FLOOR_LEVELS, MTB_NOISE_MULT * spread / s);
+          const mxs = new Float32Array(s);
+          for (let i = 0; i < s; i++) { let mx = 0; for (const p of pres) { const d = Math.abs(ls[i * N + p] - meds[i]); if (d > mx) mx = d; } mxs[i] = mx; }
+          // median spread, not mean — mover pixels must not inflate the band they're measured against.
+          const band = Math.max(MTB_FLOOR_LEVELS, MTB_NOISE_MULT * median(mxs, s));
           let over = 0;
-          for (let i = 0; i < s; i++) { let mx = 0; for (const p of pres) { const d = Math.abs(ls[i * N + p] - meds[i]); if (d > mx) mx = d; } if (mx > band) over++; }
+          for (let i = 0; i < s; i++) if (mxs[i] > band) over++;
           wt[ty * tilesX + tx] = Math.min(1, 4 * over / (s * MTB_CELL_FRAC));
         }
       }
