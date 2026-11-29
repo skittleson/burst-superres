@@ -59,6 +59,25 @@ function createBursts() {
     return include;
   }
 
+  // Which merge method to recommend after alignment. `verdicts` is the array of
+  // alignment details parallel to the photos, each { err, badFraction };
+  // `refIndex` is the sharpest photo; `used` is a boolean array of which photos
+  // the user (or the default selection) keeps. Returns a sentence urging Median
+  // when a part of a photo moved out of place, else a Mean recommendation when
+  // enough photos line up well, else null.
+  function mergeAdvice(verdicts, refIndex, sel, goodPx = 0.3) {
+    const taken = sel.map((v, i) => v ? i : -1).filter((k) => k >= 0);
+    const masked = taken.filter((i) => i !== refIndex && verdicts[i].badFraction > 0.005).length;
+    const softUsed = taken.filter((i) => i !== refIndex && verdicts[i].err > goodPx).length;
+    if (masked >= 1 || softUsed >= 2) {
+      return 'Something moved between shots. Median will drop the moving parts cleanly — switch the method to Median.';
+    }
+    if (taken.length >= 4) {
+      return 'These line up well — Mean is your best choice.';
+    }
+    return null;
+  }
+
   // files: [{ path, time }] (time in seconds or null). Returns [{ name, paths }].
   function groupBursts(files, { gap = 2 } = {}) {
     const byStem = new Map();
@@ -85,7 +104,7 @@ function createBursts() {
     return out.map((g) => ({ name: base(g.items[0].path).replace(/\.[^.]+$/, ''), paths: g.items.map((f) => f.path) }));
   }
 
-  return { groupBursts, sampleTriageIdx, rankTriaged, applyTriageKeep };
+  return { groupBursts, sampleTriageIdx, rankTriaged, applyTriageKeep, mergeAdvice };
 }
 
 if (typeof module === 'object' && module.exports) module.exports = createBursts();

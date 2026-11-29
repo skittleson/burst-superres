@@ -743,19 +743,6 @@ function summaryText(details, refIndex) {
     `. Worst alignment error: ${worst.toFixed(2)} px.`;
 }
 
-function methodAdvice(details, refIndex, sel) {
-  const used = details.map((d, i) => i).filter((i) => sel[i]);
-  const masked = used.filter((i) => i !== refIndex && details[i].badFraction > 0.02).length;
-  const softUsed = used.filter((i) => i !== refIndex && details[i].err > GOOD_PX).length;
-  if (masked >= 1 || softUsed >= 2) {
-    return 'Something moved between shots. Median will drop the moving parts cleanly — switch the method to Median.';
-  }
-  if (used.length >= 4) {
-    return 'These line up well — Mean is your best choice.';
-  }
-  return null;
-}
-
 function warningsFor(details, refIndex, sel) {
   const out = [];
   const why = 'Something moved, or the camera moved enough that near and far things shifted differently (parallax). ' +
@@ -804,7 +791,7 @@ async function runMerge() {
       const sel = SR.defaultSelection(msg.details, msg.refIndex, GOOD_PX);
       msg.details.forEach((d, i) => { state.photos[i].detail = d; state.photos[i].include = sel[i]; });
       $('summary').textContent = summaryText(msg.details, msg.refIndex);
-      const advice = methodAdvice(msg.details, msg.refIndex, sel);
+      const advice = BURSTS.mergeAdvice(msg.details, msg.refIndex, sel);
       const adviceHtml = advice ? `<p class="advice">${esc(advice)}</p>` : '';
       $('warnings').innerHTML = adviceHtml + warningsFor(msg.details, msg.refIndex, sel)
         .map(([t, more]) => `<details><summary>${esc(t)}</summary><p>${esc(more)}</p></details>`).join('');

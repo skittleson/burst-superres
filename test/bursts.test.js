@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const BURSTS = require('../src/frontend/bursts.js');
-const { groupBursts, sampleTriageIdx, rankTriaged, applyTriageKeep } = BURSTS;
+const { groupBursts, sampleTriageIdx, rankTriaged, applyTriageKeep, mergeAdvice } = BURSTS;
 
 test('suffix-numbered files form one burst, in number order', () => {
   const files = ['a/20231228_122526_10.JPG', 'a/20231228_122526.JPG', 'a/20231228_122526_2.JPG', 'a/20231228_122600.JPG']
@@ -84,4 +84,32 @@ test('applyTriageKeep works on a truncated burst (only the first 8 photos are de
   const keep = applyTriageKeep(paths, paths.slice(0, 8), keptSet, 3);
   assert.equal(keep.filter(Boolean).length, 15);
   assert.ok(keep[0] && keep[1] && keep[2] && !keep[3] && keep.slice(8).every(Boolean) && keep[12]);
+});
+
+test('mergeAdvice recommends Median when a small moving part (1% of a frame) is masked', () => {
+  const verdicts = [
+    { err: 0.1, badFraction: 0 },
+    { err: 0.1, badFraction: 0.01 },
+    { err: 0.1, badFraction: 0 },
+  ];
+  assert.match(mergeAdvice(verdicts, 0, [true, true, true]), /Median/);
+});
+
+test('mergeAdvice recommends Mean when four clean photos line up', () => {
+  const verdicts = Array.from({ length: 4 }, (_, i) => ({ err: 0, badFraction: 0 }));
+  assert.match(mergeAdvice(verdicts, 0, verdicts.map(() => true)), /Mean/);
+});
+
+test('mergeAdvice returns null when only one soft frame is used (softUsed needs two)', () => {
+  const verdicts = [
+    { err: 0.1, badFraction: 0 },
+    { err: 1, badFraction: 0 },
+    { err: 0.1, badFraction: 0 },
+  ];
+  assert.equal(mergeAdvice(verdicts, 0, verdicts.map(() => true)), null);
+});
+
+test('mergeAdvice returns null when only two photos are used', () => {
+  const verdicts = [{ err: 0, badFraction: 0 }, { err: 0, badFraction: 0 }];
+  assert.equal(mergeAdvice(verdicts, 0, [true, true]), null);
 });
