@@ -62,6 +62,8 @@
         </select>
         <span id="sharpenHint" class="field-hint"></span>
       </label>
+      <label class="check"><input type="checkbox" id="noMovers" checked> Remove moving things</label>
+      <span class="field-hint">Areas that do not line up — people, leaves — are left out of the merge. Off keeps every pixel: moving things turn into ghosting.</span>
     </div>
 
     <div class="buttons">
@@ -118,7 +120,8 @@
         <span class="tool-actions"><button id="saveJpg">Save JPEG…</button>
         <button id="savePng">Save PNG…</button></span>
         <span class="tool-actions"><button id="btnHistogram" aria-pressed="false">Histogram</button>
-        <button id="btnNR" aria-pressed="false">Noise map</button></span>
+        <button id="btnNR" aria-pressed="false">Noise map</button>
+        <button id="btnMovers" aria-pressed="false">Movers map</button></span>
       </div>
 
       <div id="stale" class="stale" hidden>
@@ -138,6 +141,8 @@
           <canvas id="histPanel" class="analysis hist" width="240" height="100" hidden></canvas>
           <canvas id="nrCanvas" class="analysis nr" hidden></canvas>
           <canvas id="nrLegend" class="nr-legend" width="150" height="34" hidden></canvas>
+          <canvas id="moverCanvas" class="analysis nr" hidden></canvas>
+          <canvas id="moverLegend" class="nr-legend" width="150" height="34" hidden></canvas>
           <div class="nav" title="Click or drag to pick the spot to compare"><canvas id="overview"></canvas></div>
         </div>
         <input id="slider" type="range" min="0" max="100" value="50" aria-label="Before/after split">

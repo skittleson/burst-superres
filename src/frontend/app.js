@@ -130,6 +130,11 @@ function workerMain(SR, RAW) {
       err: d.err, verdict: d.verdict, mode: d.mode, badFraction: d.badFraction, fitRms: d.fitRms || 0, gain: d.gain };
   };
   const oriented = (img) => (orientation === 1 ? img : RAW.orient(img, orientation));
+  // Compact mask grid of a warp for the movers overlay, or null without a field.
+  const maskGrid = (W) => { const F = W.field; return F ? { x0: F.x0, y0: F.y0, T: F.T, nx: F.nx, ny: F.ny, ok: Array.from(F.ok) } : null; };
+  // A shallow-cloned warp that accepts every cell (mover removal off); the
+  // stored warps keep their real masks for later merges with removal on.
+  const bare = (W) => W.field ? { ...W, field: { ...W.field, ok: new Uint8Array(W.field.ok.length).fill(1) } } : W;
   self.onmessage = async (e) => {
     const msg = e.data;
     if (msg.gen != null) curGen = msg.gen;
@@ -154,25 +159,26 @@ function workerMain(SR, RAW) {
         reg = pool.length ? await alignPool(frames) : SR.registerBurst(frames, step('align'));
         refOriented = oriented(frames[reg.refIndex]);
         const { width: w, height: h } = frames[0];
-        postMessage({ type: 'aligned', gen: curGen, refIndex: reg.refIndex, raw: !!raws, exposure, details: reg.details.map((d, i) => summary(d, i, w, h)) });
+        postMessage({ type: 'aligned', gen: curGen, refIndex: reg.refIndex, raw: !!raws, exposure, masks: reg.warps.map(maskGrid), details: reg.details.map((d, i) => summary(d, i, w, h)) });
       } else if (msg.type === 'merge') {
+        const wsrc = msg.keepMask === false ? reg.warps.map(bare) : reg.warps;
         const idx = msg.selection.map((on, i) => (on || i === reg.refIndex ? i : -1)).filter((i) => i >= 0);
         const refK = idx.indexOf(reg.refIndex);
         const direct = !!raws && idx.length >= msg.rawDirectMin;
         const cfa = (k) => ({ width: raws[k].info.width, height: raws[k].info.height, stride: raws[k].info.rawWidth, data: raws[k].raw,
           cfa: raws[k].info.cfa, black: raws[k].levels.black, gain: raws[k].levels.gain });
         // brightness gains were measured on sRGB renders; in linear light they are about g^2.2
-        const wl = (k) => ({ ...reg.warps[k], gainLinear: (reg.warps[k].gain || [1, 1, 1]).map((g) => Math.pow(g, 2.2)) });
+        const wl = (k) => ({ ...wsrc[k], gainLinear: (wsrc[k].gain || [1, 1, 1]).map((g) => Math.pow(g, 2.2)) });
         const mergeDirect = (keep, region) => SR.mergeCFA(keep.map(cfa), keep.map(wl), { region, refIndex: keep.indexOf(reg.refIndex), toRGBA: finish, onProgress: region ? undefined : step('merge') });
         const outs = {};
         const rest = msg.modes.filter((m) => !(direct && m === 'mean'));
         if (pool.length) {
           const W = frames[0].width * 2, H = frames[0].height * 2, line = W * 4;
           const dm = direct && msg.modes.includes('mean');   // direct merge of the sensor samples
-          const key = idx.join() + (rest.length ? '|f' : '') + (dm ? '|d' : '');
+          const key = idx.join() + (rest.length ? '|f' : '') + (dm ? '|d' : '') + (msg.keepMask === false ? '|keep' : '');
           if (key !== sceneKey) {
             sceneKey = key;
-            const scene = { width: frames[0].width, refK, warps: idx.map((i) => reg.warps[i]) };
+            const scene = { width: frames[0].width, refK, warps: idx.map((i) => wsrc[i]) };
             if (rest.length) scene.frames = idx.map((i) => plain(frames[i]));
             if (dm) {
               scene.warpsL = idx.map(wl);
@@ -194,14 +200,14 @@ function workerMain(SR, RAW) {
           });
         } else {
           if (direct && msg.modes.includes('mean')) outs.mean = mergeDirect(idx);
-          if (rest.length) Object.assign(outs, SR.merge(idx.map((i) => frames[i]), idx.map((i) => reg.warps[i]),
+          if (rest.length) Object.assign(outs, SR.merge(idx.map((i) => frames[i]), idx.map((i) => wsrc[i]),
             { modes: rest, refIndex: refK, onProgress: step('merge') }));
         }
         // sharpening after the merge (deblur): fixed amount, or chosen from the burst itself
         let amount = typeof msg.sharpen === 'number' ? msg.sharpen : 0, picked = null;
         if (msg.sharpen === 'auto') {
           step('sharpen')(0, 'Choosing the sharpening');
-          const pick = SR.chooseDeblur(idx.map((i) => frames[i]), idx.map((i) => reg.warps[i]), idx.map((i) => reg.details[i]), refK,
+          const pick = SR.chooseDeblur(idx.map((i) => frames[i]), idx.map((i) => wsrc[i]), idx.map((i) => reg.details[i]), refK,
             direct ? { mergeRegion: (keep, R) => mergeDirect(keep.map((k) => idx[k]), R) } : {});
           amount = pick.amount; picked = pick;
         }
@@ -707,7 +713,7 @@ const modesWanted = () => {
   const main = $('mode').value;
   return $('compareMethods').checked ? [main, main === 'median' ? 'mean' : 'median'] : [main];
 };
-const mergeKey = () => photoKey() + '|' + state.photos.map((p) => +p.include).join('') + '|' + modesWanted().join(',') + '|' + $('sharpen').value;
+const mergeKey = () => photoKey() + '|' + state.photos.map((p) => +p.include).join('') + '|' + modesWanted().join(',') + '|' + $('sharpen').value + '|' + (+$('noMovers').checked);
 
 // One plain sentence for each setting, so nobody has to guess what a control
 // does before trying it.
@@ -794,7 +800,7 @@ async function runMerge() {
       setStatus(msg.label + '…' + etaText(phase));
       onStage(msg.label + ' ' + msg.p.toFixed(2));
     } else if (msg.type === 'aligned') {
-      state.aligned = { key: photoKey(), refIndex: msg.refIndex, raw: msg.raw, exposure: msg.exposure };
+      state.aligned = { key: photoKey(), refIndex: msg.refIndex, raw: msg.raw, exposure: msg.exposure, masks: msg.masks };
       const sel = SR.defaultSelection(msg.details, msg.refIndex, GOOD_PX);
       msg.details.forEach((d, i) => { state.photos[i].detail = d; state.photos[i].include = sel[i]; });
       $('summary').textContent = summaryText(msg.details, msg.refIndex);
@@ -824,7 +830,7 @@ async function runMerge() {
   let pending = {};
   const requestMerge = () => {
     pending = {};
-    worker.postMessage({ type: 'merge', gen: runGen, selection: state.photos.map((p) => p.include), modes: modesWanted(), sharpen: sharpenWanted(), rawDirectMin: RAW_DIRECT_MIN });
+    worker.postMessage({ type: 'merge', gen: runGen, selection: state.photos.map((p) => p.include), modes: modesWanted(), sharpen: sharpenWanted(), rawDirectMin: RAW_DIRECT_MIN, keepMask: $('noMovers').checked });
   };
 
   if (!needAlign) return requestMerge();
@@ -874,11 +880,12 @@ function showResults(msgs, inputW, inputH, count) {
   if (other) $('compareSel').options[1].textContent = `${MODE_LABEL[mainMode]} vs ${MODE_LABEL[other]}`;
   $('empty').hidden = true;
   $('view').hidden = false;
-  for (const [btn, els] of [['btnHistogram', ['histPanel']], ['btnNR', ['nrCanvas', 'nrLegend']]]) {
+  for (const [btn, els] of [['btnHistogram', ['histPanel']], ['btnNR', ['nrCanvas', 'nrLegend']], ['btnMovers', ['moverCanvas', 'moverLegend']]]) {
     els.forEach((id) => { $(id).hidden = true; });
     $(btn).setAttribute('aria-pressed', 'false');
   }
   $('nrCanvas').style.clipPath = 'none';
+  $('moverCanvas').style.clipPath = 'none';
   renderList(); updateStale();
   renderCompare();
 }
@@ -1001,6 +1008,42 @@ function renderNR() {
   lg.fillRect(6, 16, 138, 10);
 }
 
+// Movers map: cells where an included photo was left out of the merge (the
+// per-cell exclusion mask), as an amber wash. #moverCanvas is the cell grid
+// itself — one pixel per cell, CSS-scaled over the result like #nrCanvas.
+function renderMovers() {
+  const a = state.aligned;
+  if (!a || !a.masks) return;
+  const grids = a.masks.filter((m, i) => i !== a.refIndex && m && state.photos[i].include);
+  const el = $('moverCanvas'), g = el.getContext('2d');
+  const nx = grids.length ? Math.max(...grids.map((m) => m.nx)) : 1;
+  const ny = grids.length ? Math.max(...grids.map((m) => m.ny)) : 1;
+  el.width = nx; el.height = ny;
+  const img = g.createImageData(nx, ny);
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+    let masked = 0;
+    for (const m of grids) {
+      const ii = Math.min(i, m.nx - 1), jj = Math.min(j, m.ny - 1);
+      if (!m.ok[jj * m.nx + ii]) masked++;
+    }
+    if (!masked) continue;
+    const k = (j * nx + i) * 4;
+    img.data[k] = 224; img.data[k + 1] = 179; img.data[k + 2] = 65;   // --soft
+    img.data[k + 3] = Math.round((masked > 1 ? 0.75 : 0.6) * 255);
+  }
+  g.putImageData(img, 0, 0);
+  const lg = $('moverLegend').getContext('2d');
+  lg.clearRect(0, 0, 150, 34);
+  lg.font = '400 9px "JetBrains Mono", ui-monospace, monospace';
+  lg.fillStyle = '#b8bcc2';
+  lg.fillText('left out of merge', 6, 11);
+  const grad = lg.createLinearGradient(6, 0, 144, 0);
+  grad.addColorStop(0, 'rgba(224,179,65,.9)');
+  grad.addColorStop(1, 'rgba(224,179,65,0)');
+  lg.fillStyle = grad;
+  lg.fillRect(6, 16, 138, 10);
+}
+
 function updateStale() {
   if (!state.results) { $('stale').hidden = true; return; }
   const photosSame = state.aligned && state.aligned.key === photoKey();
@@ -1044,6 +1087,7 @@ function renderCompare() {
   if (!c.fit) $('after').style.left = isSide() ? `${c.w * c.css + 8}px` : '0';
   $('after').style.clipPath = isSide() ? 'none' : $('after').style.clipPath; // setSplit's inline clip would hide the right pane
   $('nrCanvas').style.clipPath = isSide() ? 'none' : ($('nrCanvas').hidden ? 'none' : $('after').style.clipPath);
+  $('moverCanvas').style.clipPath = isSide() ? 'none' : ($('moverCanvas').hidden ? 'none' : $('after').style.clipPath);
   const main = r[r.mainMode], other = r.modes[1] && r[r.modes[1]];
   $('after').getContext('2d').drawImage(main.canvas, c.x, c.y, c.srcW || c.w, c.srcH || c.h, 0, 0, c.w, c.h);
   $('tagAfter').textContent = `After: ${MODE_LABEL[r.mainMode]} of ${r.count} photos`;
@@ -1102,6 +1146,8 @@ function setSplit(pct) {
   $('after').style.clipPath = `inset(0 0 0 ${shown}%)`;
   const nr = $('nrCanvas');
   if (nr && !nr.hidden) nr.style.clipPath = `inset(0 0 0 ${shown}%)`;
+  const mv = $('moverCanvas');
+  if (mv && !mv.hidden) mv.style.clipPath = `inset(0 0 0 ${shown}%)`;
   $('handle').style.left = `${$('after').getBoundingClientRect().width * shown / 100}px`;
 }
 
@@ -1118,6 +1164,17 @@ $('layout').addEventListener('change', renderCompare);
 $('compareSel').addEventListener('change', renderCompare);
 $('btnHistogram').addEventListener('click', () => { const on=$('histPanel').hidden; if(on){ renderHistogram(); } $('histPanel').hidden=!on; $('btnHistogram').setAttribute('aria-pressed', String(on)); });
 $('btnNR').addEventListener('click', () => { const on=$('nrCanvas').hidden; if(on){ renderNR(); $('nrCanvas').style.clipPath = $('after').style.clipPath; } $('nrCanvas').hidden=!on; $('nrLegend').hidden=!on; $('btnNR').setAttribute('aria-pressed', String(on)); });
+$('btnMovers').addEventListener('click', () => { const on=$('moverCanvas').hidden; if(on){ renderMovers(); $('moverCanvas').style.clipPath = $('after').style.clipPath; } $('moverCanvas').hidden=!on; $('moverLegend').hidden=!on; $('btnMovers').setAttribute('aria-pressed', String(on)); });
+// with mover removal off nothing was left out, so the movers map has nothing
+// to show; close and disable the toggle until the next merge with it on
+function updateMoversBtn() {
+  const off = !$('noMovers').checked;
+  $('btnMovers').disabled = off;
+  $('btnMovers').title = off ? 'Nothing was left out of this merge.' : 'Show which areas were left out of the merge';
+  if (off && !$('moverCanvas').hidden) $('btnMovers').click();
+}
+$('noMovers').addEventListener('change', () => { updateMoversBtn(); updateStale(); });
+updateMoversBtn();
 $('overview').addEventListener('pointerdown', (e) => { e.stopPropagation(); $('overview').setPointerCapture(e.pointerId); moveFocusTo(e); });
 $('overview').addEventListener('pointermove', (e) => { if (e.buttons & 1) { e.stopPropagation(); moveFocusTo(e); } });
 const splitTo = (e) => {
