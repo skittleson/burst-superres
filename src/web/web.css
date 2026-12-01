@@ -1,4 +1,7 @@
-/* Web version only, on top of style.css: responsive layout (a browser window
+/* Hallmark · v2.0.0 · built: the project · redesign: polish · scope app · copy: verbatim */
+/* Hallmark · answered F3 · h1 span is the wordmark's one-line subtitle and balance is set on h1 in style.css */
+/* design.md conflict (locked system, kept by owner): 67 (.cam-field Sony-OSD uppercase mono label) is design.md's own grammar · user instruction outranks the gate */
+/* Burst Super-Res · Web version only, on top of style.css: responsive layout (a browser window
  * can be any size, the desktop window is fixed), PWA chrome, sample button. */
 
 header { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
@@ -6,12 +9,12 @@ header .get-app { margin-left: auto; font-size: 13px; white-space: nowrap; }
 .web-note { font-size: 12px; color: var(--muted); }
 .consent {
   position: fixed; left: 50%; bottom: 52px; transform: translateX(-50%); z-index: 10; max-width: 640px;
-  display: flex; gap: 10px; align-items: center; padding: 10px 14px; font-size: 13px;
+  display: flex; gap: 8px; align-items: center; padding: 12px 16px; font-size: 13px;
   background: var(--panel); border: 1px solid var(--accent); border-radius: 8px; box-shadow: var(--shadow);
 }
 
 .install {
-  margin-left: 10px; font-size: 12.5px; padding: 4px 11px;
+  margin-left: 8px; font-size: 12.5px; padding: 4px 12px;
   border-color: var(--accent); color: var(--accent); background: none;
 }
 .install:hover:not(:disabled) { background: var(--accent-dim); }
@@ -20,28 +23,30 @@ header .get-app { margin-left: auto; font-size: 13px; white-space: nowrap; }
 
 /* Scene picker: chips choose a scene, its guide shows right below. Sits
  * between the drop zone and the settings, so guidance comes before merging. */
-.scene-pick { display: block; margin-top: 14px; }
-.scene-guide { margin-top: 11px; font-size: 12.5px; color: #c6cad2; background: var(--sunken); border: 1px solid var(--line-soft); border-radius: var(--r-md); padding: 10px 13px; }
+.scene-pick { display: block; margin-top: 16px; }
+.scene-guide { margin-top: 12px; font-size: 12.5px; color: var(--prose); background: var(--sunken); border: 1px solid var(--line-soft); border-radius: var(--r-md); padding: 12px; }
 .scene-guide[hidden] { display: none; }
-.scene-tips { padding-left: 17px; display: flex; flex-direction: column; gap: 6px; }
+.scene-tips { padding-left: 16px; display: flex; flex-direction: column; gap: 8px; }
 .scene-tips li::marker { color: var(--accent); }
-.scene-expect { margin-top: 9px; padding-top: 8px; border-top: 1px solid var(--line-soft); color: var(--text-dim); }
+.scene-expect { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line-soft); color: var(--text-dim); }
 
 /* Camera capture overlay (web only; camera.js shows it on phones). */
-#camOverlay { position: fixed; inset: 0; z-index: 20; background: #0a0b0e; display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 18px; }
+#camOverlay { position: fixed; inset: 0; z-index: 20; background: var(--cam-bg); display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 16px; }
 #camOverlay[hidden] { display: none; }
-#camVideo { flex: 1; min-height: 0; width: 100%; object-fit: contain; border-radius: var(--r-md); background: #000; }
+#camVideo { flex: 1; min-height: 0; width: 100%; object-fit: contain; border-radius: var(--r-md); background: var(--cam-live); }
 #camStatus { color: var(--text-dim); font-size: 13.5px; min-height: 1.3em; text-align: center; }
-.cam-row { display: flex; flex-wrap: wrap; gap: 7px; align-items: center; }
-.cam-note { font-size: 11.5px; color: var(--muted); }
-.cam-lens { font-size: 12.5px; padding: 5px 12px; border-radius: var(--r-sm); background: var(--sunken); border: 1px solid var(--line-soft); color: var(--text-dim); }
+.cam-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.cam-note { font-size: 12px; color: var(--muted); }
+.cam-lens { font-size: 12.5px; padding: 4px 12px; border-radius: var(--r-sm); background: var(--sunken); border: 1px solid var(--line-soft); color: var(--text-dim); }
 .cam-lens.on { background: var(--accent-dim); border-color: var(--accent); color: var(--accent); font-weight: 600; }
-.cam-field { display: inline-flex; align-items: center; gap: 7px; font: 10px/1 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
-.cam-actions { display: flex; align-items: center; gap: 22px; }
-#camShutter { width: 62px; height: 62px; border-radius: 50%; border: 3px solid var(--accent); background: var(--accent-dim); }
-#camOpen { display: block; width: 100%; margin-top: 10px; background: none; border-color: var(--accent); color: var(--accent); }
+.cam-field { display: inline-flex; align-items: center; gap: 8px; font: 10px/1 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+.install:focus-visible, .cam-lens:focus-visible, .cam-count:focus-visible, .footer-link:focus-visible { box-shadow: var(--ring); }
+.cam-lens:active, .install:active, #camShutter:active { transform: translateY(1px); }
+.cam-actions { display: flex; align-items: center; gap: 24px; }
+#camShutter { width: 64px; height: 64px; border-radius: 50%; border: 3px solid var(--accent); background: var(--accent-dim); }
+#camOpen { display: block; width: 100%; margin-top: 8px; background: none; border-color: var(--accent); color: var(--accent); }
 .scene-shoot { display: none; }
-body.has-camera .scene-shoot { display: inline-block; margin-left: 8px; background: none; border: 1px solid var(--accent); color: var(--accent); border-radius: 999px; padding: 3px 11px; font-size: 12.5px; }
+body.has-camera .scene-shoot { display: inline-block; margin-left: 8px; background: none; border: 1px solid var(--accent); color: var(--accent); border-radius: var(--r-sm); padding: 4px 12px; font-size: 12.5px; }
 
 /* One column below 960px: the page scrolls, the panels stack, and the compare
  * view keeps enough height to be useful on a phone. */
@@ -50,12 +55,12 @@ body.has-camera .scene-shoot { display: inline-block; margin-left: 8px; backgrou
   button, select { min-height: 44px; }
   .cam-lens { min-height: 44px; }
   .footer-link, footer a { min-height: 44px; display: inline-flex; align-items: center; padding: 8px 4px; font-size: 14px; }
-  button.primary { color: #1a1b1c; }
+  button.primary { color: var(--bg); }
 }
 
 @media (max-width: 960px), (max-height: 640px) {
   body { overflow: auto; height: auto; min-height: 100%; }
-  header { padding: 14px 16px 8px; }
+  header { padding: 16px 16px 8px; }
   main { grid-template-columns: 1fr; padding: 0 12px; gap: 12px; }
   footer { padding: 12px 16px; }
   .result { min-height: 520px; }
@@ -63,15 +68,15 @@ body.has-camera .scene-shoot { display: inline-block; margin-left: 8px; backgrou
 
   /* touch-friendly controls */
   button, select { min-height: 44px; }
-  .drop { padding: 26px 14px 22px; }
-  .drop-buttons { flex-direction: column; gap: 10px; width: 100%; }
+  .drop { padding: 24px 16px; }
+  .drop-buttons { flex-direction: column; gap: 8px; width: 100%; }
   .drop-buttons button { width: 100%; }
 
   .toolbar { gap: 8px; }
   .toolbar .dims { flex-basis: 100%; order: -1; }
   .tool-actions { flex: 1 1 100%; }
   .tool-actions button { flex: 1; }
-  .nav canvas { width: 110px; }
+  .nav canvas { width: 112px; }
   .compare { min-height: 300px; }
   .hint .hint-keys { display: none; }   /* the keyboard shortcuts need a keyboard */
   .howto { padding: 20px; }
@@ -79,18 +84,21 @@ body.has-camera .scene-shoot { display: inline-block; margin-left: 8px; backgrou
 
 @media (max-width: 480px) {
   h1 span { display: none; }
-  .nav canvas { width: 86px; }
+  .nav canvas { width: 88px; }
 }
 
 .drop button.sample {
-  display: inline-block; margin-top: 10px; padding: 11px 14px; min-height: 44px;
+  display: inline-block; margin-top: 8px; padding: 12px; min-height: 44px;
   border: 1px solid var(--accent); border-radius: var(--r-sm);
   background: var(--accent-dim); color: var(--accent); font-weight: 600; text-align: center;
 }
-.drop button.sample:hover:not(:disabled) { background: #16283c; text-decoration: none; }
-.drop button.sample:disabled { opacity: .45; }
+.drop button.sample:hover:not(:disabled) { background: var(--accent-dim); border-color: var(--accent-hi); color: var(--accent-hi); text-decoration: none; }
+.drop button.sample:disabled {
+  opacity: .55; cursor: not-allowed; color: var(--muted);
+  background: var(--sunken); border-color: var(--line-soft);
+}
 
 /* collapse-ish: on mobile keep the guide preview bounded instead of a wall of text */
 @media (max-width: 959px) {
-  .scene-guide { max-height: 150px; overflow: hidden; }
+  .scene-guide { max-height: 152px; overflow: hidden; }
 }

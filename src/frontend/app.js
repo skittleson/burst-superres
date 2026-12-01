@@ -624,7 +624,7 @@ function setStatus(text, isError = false) {
 }
 function setProgress(p) {
   $('progress').hidden = p == null;
-  $('progress').firstElementChild.style.width = `${Math.round((p || 0) * 100)}%`;
+  $('progress').firstElementChild.style.transform = `scaleX(${p || 0})`;
   $('progress').setAttribute('aria-valuenow', String(Math.round((p || 0) * 100)));
 }
 function setBusy(b) {
